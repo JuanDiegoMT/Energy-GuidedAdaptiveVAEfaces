@@ -1,0 +1,27 @@
+# Stage 5A control: capacity-matched NON-routing decoder (1 expert = plain decoder, width x1.15, 1.23 M params).
+# Same data, encoder, beta = 1, seed and budget as configs/cvae.yaml.
+name: cvae_wide
+output_dir: artifacts/runs
+data:
+  manifest: data/celebahq64/manifest.csv
+  attributes: [Smiling, Eyeglasses, Young]
+  batch_size: 64
+  num_workers: 0
+  cache_images: true
+model:
+  latent_dim: 64
+  channels: [32, 64, 128, 256]
+  conditional: true
+  decoder: routed
+  n_experts: 1
+  expert_width: 1.15
+loss:
+  beta: 1.0
+  obs_std: 0.1
+train:
+  max_steps: 3000
+  lr: 0.0005
+  seed: 0
+  device: auto
+  log_every: 50
+  ckpt_every: 1000

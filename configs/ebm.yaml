@@ -1,0 +1,14 @@
+# Stage 4 latent EBM on the frozen CVAE. Set cvae_checkpoint with --set cvae_checkpoint=<run>/checkpoint.pt
+name: ebm
+output_dir: artifacts/runs
+cvae_checkpoint: ""
+hidden: 256
+max_steps: 1500
+batch_size: 256
+lr: 0.0001
+langevin_steps: 30
+step_size: 0.01
+reg: 0.1
+seed: 0
+log_every: 50
+posterior_draws: 1

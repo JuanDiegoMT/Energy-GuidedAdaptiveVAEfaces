@@ -94,7 +94,7 @@ def _load_model(ckpt):
     from facevae.training.checkpoint import load_checkpoint
     from facevae.training.loop import build_model
     ck = load_checkpoint(ckpt)
-    model = build_model(ck["config"]["model"])
+    model = build_model(ck["config"])
     model.load_state_dict(ck["model"])
     return model.eval(), ck
 
@@ -137,6 +137,98 @@ def _traverse(a):
             "base": batch["id"][a.base_index] if a.base_index >= 0 else "zero", "split": a.split}
     Path(a.out).with_suffix(".json").write_text(json.dumps(info, indent=2))
     print(json.dumps(info))
+    return 0
+
+
+def _train_ebm(a):
+    from facevae.training.ebm import load_ebm_config, train_ebm
+    print(f"run dir: {train_ebm(load_ebm_config(a.config, parse_set(a.set)))}")
+    return 0
+
+
+def _ebm_sample(a):
+    """Matched comparison: same y, same initial z. Row block 1 = no guidance (z ~ N(0,I)),
+    block 2 = after ULA on U = 0.5||z||^2 + E(z,y)."""
+    from torchvision.utils import save_image
+
+    from facevae.models.energy import total_potential
+    from facevae.sampling.gaussian import all_conditions
+    from facevae.sampling.langevin import langevin
+    from facevae.training.ebm import load_energy
+    model, _ = _load_model(a.checkpoint)
+    energy, meta = load_energy(a.energy)
+    from facevae.training.ebm import file_sha256
+    if meta["cvae_sha256"] != file_sha256(a.checkpoint):
+        raise ValueError("energy model was trained on a different CVAE checkpoint")
+    g = torch.Generator().manual_seed(a.seed)
+    combos = all_conditions(model.cond_dim)
+    y = combos[torch.arange(a.n) % len(combos)]
+    z0 = torch.randn(a.n, model.latent_dim, generator=g)
+    t0 = __import__("time").time()
+    z, diag = langevin(lambda z, yy: total_potential(energy, z, yy), z0, y, a.steps, a.step_size, generator=g)
+    secs = __import__("time").time() - t0
+    with torch.no_grad():
+        imgs = torch.cat([model.decode(z0, y), model.decode(z, y)])
+    save_image(imgs, a.out, nrow=len(combos))
+    info = {"n": a.n, "steps": a.steps, "step_size": a.step_size, "seconds": round(secs, 2),
+            "z_norm_start": z0.norm(dim=1).mean().item(), "z_norm_end": z.norm(dim=1).mean().item(),
+            "potential_first_last": [diag["potential"][0], diag["potential"][-1]] if diag["potential"] else None}
+    Path(a.out).with_suffix(".json").write_text(json.dumps(info, indent=2))
+    print(json.dumps(info))
+    return 0
+
+
+def _train_clf(a):
+    from facevae.evaluation.classifier import train_classifier
+    print(train_classifier(a.manifest, a.attributes, a.out, steps=a.steps, dropout=a.dropout, seed=a.seed))
+    return 0
+
+
+def _evaluate(a):
+    from facevae.evaluation.protocol import run_evaluation
+    r = run_evaluation(a.checkpoint, a.classifier, a.split, a.n, a.seed, a.energy, a.langevin_steps, a.step_size)
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(a.out).write_text(json.dumps(r, indent=2))
+    print(json.dumps({k: r[k] for k in ("fid", "recon", "seconds_per_image")}))
+    return 0
+
+
+def _scm_demo(a):
+    """Stage 5B on real labels. Graph = stated hypothesis (--edges child:parent,...)."""
+    from facevae.data.dataset import FaceDataset
+    from facevae.models.scm import BinarySCM
+    names = a.attributes
+    parents = {n: [] for n in names}
+    for e in a.edges:
+        c, p = e.split(":")
+        parents[c].append(p)
+    def lab(split):
+        ds = FaceDataset(a.manifest, split, names)
+        return torch.tensor([[float(r.attributes[c]) for c in ds._cols] for r in ds.rows])
+    tr, va = lab("train"), lab("val")
+    scm = BinarySCM(names, parents).fit(tr, steps=500)
+    indep = BinarySCM(names, {}).fit(tr, steps=500)
+
+    def ll(m, d):
+        tot = torch.zeros(d.shape[0])
+        for v in names:
+            p = m.prob(v, d).clamp(1e-6, 1 - 1e-6)
+            t = d[:, names.index(v)]
+            tot += t * p.log() + (1 - t) * (1 - p).log()
+        return tot.mean().item()
+    g = torch.Generator().manual_seed(0)
+    out = {"graph_hypothesis": parents, "val_loglik_per_row": {"scm": ll(scm, va), "independent": ll(indep, va)},
+           "queries": {}}
+    for q in a.query:  # "target|node=value"
+        tgt, cond = q.split("|")
+        node, val = cond.split("=")
+        ti, ni = names.index(tgt), names.index(node)
+        obs = tr[tr[:, ni] == float(val)][:, ti].mean().item()
+        do = scm.sample(200000, do={node: int(val)}, generator=g)[:, ti].mean().item()
+        out["queries"][f"P({tgt}=1 | {node}={val})"] = round(obs, 4)
+        out["queries"][f"P({tgt}=1 | do({node}={val}))"] = round(do, 4)
+    Path(a.out).write_text(json.dumps(out, indent=2))
+    print(json.dumps(out, indent=2))
     return 0
 
 
@@ -188,6 +280,45 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--n", type=int, default=8)
     s.add_argument("--out", required=True)
     s.set_defaults(fn=_reconstruct)
+    s = sub.add_parser("train-ebm", help="Stage 4: latent EBM on a frozen CVAE")
+    s.add_argument("--config", required=True)
+    s.add_argument("--set", action="append", default=[])
+    s.set_defaults(fn=_train_ebm)
+    s = sub.add_parser("ebm-sample", help="matched no-guidance vs Langevin-guided samples")
+    s.add_argument("checkpoint")
+    s.add_argument("energy")
+    s.add_argument("--n", type=int, default=32)
+    s.add_argument("--steps", type=int, default=100)
+    s.add_argument("--step-size", type=float, default=0.01)
+    s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--out", required=True)
+    s.set_defaults(fn=_ebm_sample)
+    s = sub.add_parser("train-classifier", help="Stage 6 independent attribute classifier")
+    s.add_argument("--manifest", required=True)
+    s.add_argument("--attributes", nargs="+", default=["Smiling", "Eyeglasses", "Young"])
+    s.add_argument("--out", required=True)
+    s.add_argument("--steps", type=int, default=1500)
+    s.add_argument("--dropout", type=float, default=0.3)
+    s.add_argument("--seed", type=int, default=0)
+    s.set_defaults(fn=_train_clf)
+    s = sub.add_parser("evaluate", help="Stage 6 frozen protocol for one model")
+    s.add_argument("checkpoint")
+    s.add_argument("--classifier", required=True)
+    s.add_argument("--energy", default=None)
+    s.add_argument("--langevin-steps", type=int, default=0)
+    s.add_argument("--step-size", type=float, default=0.01)
+    s.add_argument("--split", default="val", choices=["val", "test"])
+    s.add_argument("--n", type=int, default=2000)
+    s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--out", required=True)
+    s.set_defaults(fn=_evaluate)
+    s = sub.add_parser("scm-demo", help="Stage 5B attribute SCM with a hypothesised graph")
+    s.add_argument("--manifest", required=True)
+    s.add_argument("--attributes", nargs="+", default=["Smiling", "Eyeglasses", "Young"])
+    s.add_argument("--edges", nargs="*", default=["Eyeglasses:Young", "Smiling:Young"], help="child:parent")
+    s.add_argument("--query", nargs="*", default=["Young|Eyeglasses=1", "Eyeglasses|Young=0"])
+    s.add_argument("--out", required=True)
+    s.set_defaults(fn=_scm_demo)
     s = sub.add_parser("traverse", help="latent traversals of the highest-KL dimensions")
     s.add_argument("checkpoint")
     s.add_argument("--split", default="val", choices=["train", "val", "test"])

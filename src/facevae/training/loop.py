@@ -19,6 +19,7 @@ from facevae.data.dataset import FaceDataset
 from facevae.data.manifest import manifest_sha256
 from facevae.evaluation.diagnostics import evaluate
 from facevae.losses import vae_loss
+from facevae.models.routing import gate_entropy
 from facevae.models.vae import VAE
 from facevae.sampling.gaussian import save_prior_samples, save_reconstructions
 from facevae.training.checkpoint import check_compatible, load_checkpoint, restore_rng, save_checkpoint
@@ -59,8 +60,19 @@ def _epoch_order(n: int, seed: int, epoch: int) -> list[int]:
     return torch.randperm(n, generator=g).tolist()
 
 
-def build_model(cfg_model: dict) -> VAE:
-    return VAE(latent_dim=cfg_model["latent_dim"], channels=tuple(cfg_model["channels"]))
+def build_model(cfg: dict) -> VAE:
+    """cfg = full resolved config dict (model + data.attributes)."""
+    m = cfg["model"]
+    cond_dim = len(cfg["data"]["attributes"]) if m.get("conditional") else 0
+    dropout = m.get("dropout", 0.0)
+    decoder = None
+    if m.get("decoder", "plain") == "routed":
+        from facevae.models.routing import RoutedDecoder
+        w = m.get("expert_width", 1.0)
+        decoder = RoutedDecoder(m["latent_dim"], [max(1, round(c * w)) for c in m["channels"]], cond_dim,
+                                m.get("n_experts", 4), dropout)
+    return VAE(latent_dim=m["latent_dim"], channels=tuple(m["channels"]), cond_dim=cond_dim, decoder=decoder,
+               dropout=dropout)
 
 
 def train(cfg: Config, resume=None) -> Path:
@@ -75,7 +87,7 @@ def train(cfg: Config, resume=None) -> Path:
         raise ValueError("training split is empty")
 
     seed_everything(cfg.train.seed)
-    model = build_model(cfgd["model"]).to(device)
+    model = build_model(cfgd).to(device)
     opt = torch.optim.Adam(model.parameters(), lr=cfg.train.lr)
     step = epoch = bidx = 0
     if resume is not None:
@@ -126,8 +138,17 @@ def train(cfg: Config, resume=None) -> Path:
         finished_epoch = True
         for batch in loader:
             x = batch["image"].to(device)
-            out = model(x)
+            y = None
+            if model.cond_dim:
+                if not batch["attr_mask"].all():
+                    raise ValueError("conditional training needs every label; found missing labels")
+                y = batch["attributes"].to(device)
+            out = model(x, y)
             loss = vae_loss(x, out, cfg.loss.beta, cfg.loss.obs_std)
+            gates = getattr(model.decoder, "last_gates", None)
+            if gates is not None and cfg.loss.balance_weight > 0:
+                usage = gates.mean(0)
+                loss.total = loss.total + cfg.loss.balance_weight * len(usage) * usage.pow(2).sum()
             if not torch.isfinite(loss.total):
                 raise FloatingPointError(
                     f"non-finite loss at step {step}: recon={loss.recon_nll.item()} kl={loss.kl.item()} "
@@ -146,7 +167,9 @@ def train(cfg: Config, resume=None) -> Path:
                     "recon_nll": loss.recon_nll.item(), "kl": loss.kl.item(), "mse_pixel": loss.mse_pixel.item(),
                     "grad_norm_encoder": gn_enc, "grad_norm_decoder": gn_dec,
                     "logvar_min": out.logvar.min().item(), "logvar_max": out.logvar.max().item(),
-                    "seconds": round(time.time() - t0, 2)}) + "\n")
+                    "seconds": round(time.time() - t0, 2),
+                    **({"gate_usage": gates.detach().mean(0).tolist(),
+                        "gate_entropy": float(gate_entropy(gates.detach()))} if gates is not None else {})}) + "\n")
                 log.flush()
             if step % cfg.train.ckpt_every == 0:
                 checkpoint()

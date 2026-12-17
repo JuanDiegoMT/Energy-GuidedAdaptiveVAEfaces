@@ -17,15 +17,16 @@ def evaluate(model, loader, beta: float, obs_std: float, device, threshold: floa
     g = torch.Generator().manual_seed(1234)  # fixed noise: comparable stochastic validation
     for batch in loader:
         x = batch["image"].to(device)
-        mu, logvar = model.encode(x)
+        y = batch["attributes"].to(device) if getattr(model, "cond_dim", 0) else None
+        mu, logvar = model.encode(x, y)
         eps = torch.randn(mu.shape, generator=g).to(device)
-        out = model(x, eps=eps)
+        out = model(x, y, eps=eps)
         loss = vae_loss(x, out, beta, obs_std)
         b = x.shape[0]
         sums["total"] += loss.total.item() * b
         sums["recon_nll"] += loss.recon_nll.item() * b
         sums["kl"] += loss.kl.item() * b
-        sums["mse_pm"] += ((model.decode(mu) - x) ** 2).mean().item() * b  # posterior-mean recon
+        sums["mse_pm"] += ((model.decode(mu, y) - x) ** 2).mean().item() * b  # posterior-mean recon
         mus.append(mu.cpu())
         logvars.append(logvar.cpu())
         n += b

@@ -3,6 +3,11 @@
 Shapes (B = batch, D = latent_dim, c = channels):
   x [B,3,64,64] -> conv s2 x4 -> [B,c[-1],4,4] -> flatten -> linear -> mu, logvar [B,D]
   z [B,D] -> linear -> [B,c[-1],4,4] -> deconv s2 x4 -> logits [B,3,64,64] -> sigmoid -> x_mean
+
+Conditional mode (CVAE, cond_dim = K > 0), y [B,K] multi-label in {0,1}:
+  encoder input  = concat(x, y broadcast to K constant channels) -> [B,3+K,64,64]  (q(z|x,y))
+  decoder input  = concat(z, y) -> [B,D+K]                                          (p(x|z,y))
+Prior stays N(0, I).
 """
 from __future__ import annotations
 
@@ -24,11 +29,11 @@ class VAEOutput:
 
 
 class Encoder(nn.Module):
-    def __init__(self, latent_dim: int, channels: tuple[int, ...]):
+    def __init__(self, latent_dim: int, channels: tuple[int, ...], in_ch: int = 3):
         super().__init__()
         if len(channels) != 4:
             raise ValueError("channels must have 4 entries (64 -> 4 needs 4 stride-2 convs)")
-        layers, c_in = [], 3
+        layers, c_in = [], in_ch
         for c in channels:
             layers += [nn.Conv2d(c_in, c, 4, stride=2, padding=1), nn.LeakyReLU(0.2)]
             c_in = c
@@ -42,14 +47,16 @@ class Encoder(nn.Module):
 
 
 class Decoder(nn.Module):
-    def __init__(self, latent_dim: int, channels: tuple[int, ...]):
+    def __init__(self, latent_dim: int, channels: tuple[int, ...], cond_dim: int = 0, dropout: float = 0.0):
         super().__init__()
         rev = list(channels)[::-1]
         self.c0 = rev[0]
-        self.fc = nn.Linear(latent_dim, rev[0] * 4 * 4)
+        self.fc = nn.Linear(latent_dim + cond_dim, rev[0] * 4 * 4)
         layers = []
         for c_in, c_out in zip(rev, rev[1:]):
             layers += [nn.ConvTranspose2d(c_in, c_out, 4, stride=2, padding=1), nn.LeakyReLU(0.2)]
+            if dropout > 0:  # Stage 5C MC dropout; absent when 0 so old checkpoints keep their keys
+                layers += [nn.Dropout(dropout)]
         layers += [nn.ConvTranspose2d(rev[-1], 3, 4, stride=2, padding=1)]
         self.deconv = nn.Sequential(*layers)
 
@@ -59,15 +66,30 @@ class Decoder(nn.Module):
 
 
 class VAE(nn.Module):
-    def __init__(self, latent_dim: int = 64, channels: tuple[int, ...] = (32, 64, 128, 256)):
+    def __init__(self, latent_dim: int = 64, channels: tuple[int, ...] = (32, 64, 128, 256), cond_dim: int = 0,
+                 decoder: nn.Module | None = None, dropout: float = 0.0):
         super().__init__()
         self.latent_dim = latent_dim
-        self.encoder = Encoder(latent_dim, tuple(channels))
-        self.decoder = Decoder(latent_dim, tuple(channels))
+        self.cond_dim = cond_dim
+        self.encoder = Encoder(latent_dim, tuple(channels), in_ch=3 + cond_dim)
+        self.decoder = decoder if decoder is not None else Decoder(latent_dim, tuple(channels), cond_dim, dropout)
 
-    def encode(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    def _check_y(self, y, batch: int):
+        if self.cond_dim == 0:
+            if y is not None:
+                raise ValueError("unconditional model got a condition y")
+            return None
+        if y is None or y.dim() != 2 or y.shape != (batch, self.cond_dim):
+            got = None if y is None else list(y.shape)
+            raise ValueError(f"condition y must be [{batch},{self.cond_dim}], got {got}")
+        return y
+
+    def encode(self, x: torch.Tensor, y: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor]:
         if x.dim() != 4 or tuple(x.shape[1:]) != IMAGE_SHAPE:
             raise ValueError(f"expected input [B,3,64,64], got {list(x.shape)}")
+        y = self._check_y(y, x.shape[0])
+        if y is not None:
+            x = torch.cat([x, y[:, :, None, None].expand(-1, -1, *x.shape[2:])], dim=1)
         return self.encoder(x)
 
     @staticmethod
@@ -79,16 +101,19 @@ class VAE(nn.Module):
             eps = torch.randn_like(mu)
         return mu + torch.exp(0.5 * logvar) * eps
 
-    def decode(self, z: torch.Tensor) -> torch.Tensor:
-        return self.decoder(z)
+    def decode(self, z: torch.Tensor, y: torch.Tensor | None = None) -> torch.Tensor:
+        y = self._check_y(y, z.shape[0])
+        return self.decoder(z if y is None else torch.cat([z, y], dim=1))
 
-    def forward(self, x: torch.Tensor, sample: bool = True, eps: torch.Tensor | None = None) -> VAEOutput:
-        mu, logvar = self.encode(x)
+    def forward(self, x: torch.Tensor, y: torch.Tensor | None = None, sample: bool = True,
+                eps: torch.Tensor | None = None) -> VAEOutput:
+        mu, logvar = self.encode(x, y)
         z = self.reparameterize(mu, logvar, eps=eps, sample=sample)
-        return VAEOutput(x_mean=self.decode(z), mu=mu, logvar=logvar, z=z)
+        return VAEOutput(x_mean=self.decode(z, y), mu=mu, logvar=logvar, z=z)
 
     @torch.no_grad()
-    def sample(self, n: int, generator: torch.Generator | None = None, device=None) -> torch.Tensor:
+    def sample(self, n: int, y: torch.Tensor | None = None, generator: torch.Generator | None = None,
+               device=None) -> torch.Tensor:
         device = device or next(self.parameters()).device
         z = torch.randn(n, self.latent_dim, generator=generator).to(device)
-        return self.decode(z)
+        return self.decode(z, None if y is None else y.to(device))

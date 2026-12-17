@@ -1,0 +1,104 @@
+"""Stage 6: frozen evaluation protocol (see docs/evaluation_protocol.md).
+
+For one generator checkpoint (optionally + energy model):
+  * reconstruction: posterior-mean MSE per pixel value, and stochastic -ELBO terms (fixed noise), on `split`
+  * FID: n generated vs all real images of `split` (pytorch-fid InceptionV3, see fid.py)
+  * conditional models: y = labels of the first n images of `split` (matched attribute distribution);
+    attribute fidelity from the independent classifier; single-attribute flip sweeps with fixed z
+  * cost: seconds per generated image
+"""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch.utils.data import DataLoader
+
+from facevae.data.dataset import FaceDataset
+from facevae.data.manifest import manifest_sha256
+from facevae.evaluation.classifier import attribute_metrics, load_classifier, predict
+from facevae.evaluation.diagnostics import evaluate
+from facevae.evaluation.fid import fid_from_features, inception_features
+
+
+def generate(model, z0, y, energy=None, steps: int = 0, step_size: float = 0.01, generator=None):
+    if energy is not None and steps > 0:
+        from facevae.models.energy import total_potential
+        from facevae.sampling.langevin import langevin
+        z0, _ = langevin(lambda z, yy: total_potential(energy, z, yy), z0, y, steps, step_size,
+                         generator=generator, record=False)
+    with torch.no_grad():
+        return torch.cat([model.decode(z0[i:i + 500], None if y is None else y[i:i + 500])
+                          for i in range(0, len(z0), 500)])
+
+
+def real_features(manifest, split, cache_dir) -> np.ndarray:
+    key = f"inception_{manifest_sha256(manifest)[:16]}_{split}.npy"
+    p = Path(cache_dir) / key
+    if p.is_file():
+        return np.load(p)
+    ds = FaceDataset(manifest, split, [], cache=True)
+    x = next(iter(DataLoader(ds, batch_size=len(ds), shuffle=False)))["image"]
+    f = inception_features(x)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    np.save(p, f)
+    return f
+
+
+def flip_sweeps(model, clf, z, y_base, names, energy=None, steps=0, step_size=0.01, seed=0):
+    """For each attribute k: same z (and same Langevin noise), y_k forced 0 then 1, others from y_base.
+    success_k = mean[ pred_k(y_k=1) == 1 and pred_k(y_k=0) == 0 ];
+    unintended_k = mean over other attributes j of P(pred_j differs between the two images)."""
+    out = {}
+    for k, n in enumerate(names):
+        y0, y1 = y_base.clone(), y_base.clone()
+        y0[:, k], y1[:, k] = 0.0, 1.0
+        x0 = generate(model, z, y0, energy, steps, step_size, torch.Generator().manual_seed(seed))
+        x1 = generate(model, z, y1, energy, steps, step_size, torch.Generator().manual_seed(seed))
+        p0, p1 = (predict(clf, x0) >= 0.5).float(), (predict(clf, x1) >= 0.5).float()
+        others = [j for j in range(len(names)) if j != k]
+        out[n] = {"flip_success": ((p1[:, k] == 1) & (p0[:, k] == 0)).float().mean().item(),
+                  "unintended_change": (p0[:, others] != p1[:, others]).float().mean().item()}
+    return out
+
+
+def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_path=None, langevin_steps=0,
+                   step_size=0.01, cache_dir="artifacts/eval_cache", n_sweep=500) -> dict:
+    from facevae.cli import _load_model
+    model, ck = _load_model(checkpoint)
+    data = ck["config"]["data"]
+    names = data["attributes"]
+    energy = None
+    if energy_path:
+        from facevae.training.ebm import file_sha256, load_energy
+        energy, meta = load_energy(energy_path)
+        if meta["cvae_sha256"] != file_sha256(checkpoint):
+            raise ValueError("energy model belongs to another checkpoint")
+    ds = FaceDataset(data["manifest"], split, names, cache=True)
+    loader = DataLoader(ds, batch_size=256, shuffle=False)
+    rec = evaluate(model, loader, ck["config"]["loss"]["beta"], ck["config"]["loss"]["obs_std"], "cpu")
+    res = {"checkpoint": str(checkpoint), "energy": str(energy_path) if energy_path else None, "split": split,
+           "n_generated": n, "seed": seed, "langevin_steps": langevin_steps if energy is not None else 0,
+           "step_size": step_size, "params_generator": sum(p.numel() for p in model.parameters()),
+           "manifest_sha256": manifest_sha256(data["manifest"]),
+           "recon": {k: rec[k] for k in ("loss", "recon_nll", "kl", "mse_pixel_posterior_mean", "active_units")}}
+    g = torch.Generator().manual_seed(seed)
+    z0 = torch.randn(n, model.latent_dim, generator=g)
+    y = None
+    if model.cond_dim:
+        ys = next(iter(DataLoader(ds, batch_size=len(ds), shuffle=False)))["attributes"]
+        y = ys[torch.arange(n) % len(ys)]
+    t0 = time.time()
+    x = generate(model, z0, y, energy, langevin_steps, step_size, g)
+    res["seconds_per_image"] = (time.time() - t0) / n
+    res["fid"] = fid_from_features(inception_features(x), real_features(data["manifest"], split, cache_dir))
+    res["fid_reference_n"] = len(ds)
+    if model.cond_dim:
+        clf, _ = load_classifier(classifier)
+        res["attribute_fidelity"] = attribute_metrics(predict(clf, x), y, names)
+        res["flip_sweeps"] = flip_sweeps(model, clf, z0[:n_sweep], y[:n_sweep], names, energy, langevin_steps,
+                                         step_size, seed)
+    return res

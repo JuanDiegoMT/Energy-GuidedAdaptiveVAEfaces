@@ -1,0 +1,27 @@
+# Stage 5A: CVAE + soft routing, 4 decoder experts at half width (decoder 1.25 M params vs 0.97 M plain).
+# Same data, encoder, beta = 1, seed and budget as configs/cvae.yaml.
+name: cvae_routed
+output_dir: artifacts/runs
+data:
+  manifest: data/celebahq64/manifest.csv
+  attributes: [Smiling, Eyeglasses, Young]
+  batch_size: 64
+  num_workers: 0
+  cache_images: true
+model:
+  latent_dim: 64
+  channels: [32, 64, 128, 256]
+  conditional: true
+  decoder: routed
+  n_experts: 4
+  expert_width: 0.5
+loss:
+  beta: 1.0
+  obs_std: 0.1
+train:
+  max_steps: 3000
+  lr: 0.0005
+  seed: 0
+  device: auto
+  log_every: 50
+  ckpt_every: 1000

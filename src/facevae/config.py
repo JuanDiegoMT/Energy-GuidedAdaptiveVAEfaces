@@ -23,11 +23,17 @@ class DataConfig:
 class ModelConfig:
     latent_dim: int = 64
     channels: list = field(default_factory=lambda: [32, 64, 128, 256])
+    conditional: bool = False  # CVAE: y = data.attributes feeds encoder and decoder
+    decoder: str = "plain"  # plain | routed (Stage 5A)
+    n_experts: int = 4  # routed only
+    expert_width: float = 0.5  # routed only: expert channels = round(channels * expert_width)
+    dropout: float = 0.0  # decoder dropout (Stage 5C MC dropout)
 
 
 @dataclass
 class LossConfig:
     beta: float = 1.0
+    balance_weight: float = 0.0  # routed only: weight * E * sum_e mean_gate_e^2 (load balancing, ablated)
     obs_std: float = 0.1  # fixed std of the Gaussian observation model, pixels in [0,1]
 
 
@@ -104,5 +110,11 @@ def validate_config(cfg: Config) -> None:
         raise ValueError("loss.beta must be >= 0 and loss.obs_std > 0")
     if len(cfg.model.channels) != 4:
         raise ValueError("model.channels needs 4 entries")
+    if cfg.model.decoder not in ("plain", "routed"):
+        raise ValueError("model.decoder must be plain or routed")
+    if cfg.model.decoder == "routed" and cfg.model.n_experts < 1:
+        raise ValueError("model.n_experts must be >= 1")
+    if not 0 <= cfg.model.dropout < 1:
+        raise ValueError("model.dropout must be in [0, 1)")
     if cfg.train.device not in ("auto", "cpu", "cuda"):
         raise ValueError("train.device must be auto, cpu or cuda")
