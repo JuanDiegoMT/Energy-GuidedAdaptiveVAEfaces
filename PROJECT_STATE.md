@@ -3,29 +3,47 @@
 Updated: 2026-12-17.
 
 ## Milestone
-Stage 0 done on the synthetic fixture. Stage 1 baseline VAE implemented and smoke-tested on CPU.
-Real-data work is **blocked** (see Blockers).
+All stages 0–6 implemented, trained and evaluated once on real CelebA-HQ 64 (CPU pilot budget, ONE seed).
+Software is complete for the requested modules. Research conclusions are pilot-level (see Limits).
+Results: `docs/evidence/stage1_2_real.md`, `docs/evidence/stage3_6.md`. Lessons: `docs/lecciones/`.
 
 ## Environment (verified)
-Windows 11 · Python 3.11.9 (`python` on PATH) · torch 2.9.1+cpu · i7-1165G7, 15.8 GB RAM · Intel Iris Xe, **no CUDA** ·
-**3.8 GB free on C:** · TensorFlow install broken (not needed).
-Related older project: `C:\Users\juand\Downloads\energy-guided-vae` (separate, not modified).
+Fedora PC · i5-1135G7 (4 cores / 8 threads) · 7.5 GB RAM · no GPU · Python 3.13 venv `.venv`
+(system 3.15 too new for torch) · torch 2.16.0+cpu · pytorch-fid 0.3.0 (`--no-deps`) + scipy.
+Git remote uses SSH. **The owner pushes; agents commit locally only.**
+
+## Data
+`data/celebahq64/manifest.csv` (29,992 rows, sha256 `ec6d4406…56b2c3`): CelebAMask-HQ images (HF mirror) +
+CelebA labels/identities (HF mirror), identity-disjoint split 24,184 / 2,955 / 2,853, 8 cross-split duplicates
+removed. Decision: `docs/decisions/0003-data-source-and-dedupe.md`.
 
 ## Verified commands
-- `python -m pytest -q` → 23 passed, ≈19 s.
-- `$env:PYTHONPATH="src"; python -m facevae.cli train --config configs/smoke_synthetic.yaml` → 200 steps, 10 s.
-  Run: `artifacts/runs/smoke_synthetic-20261217T045724Z-cb8218/`.
-- Baseline config: ≈0.25 s/step at batch 64 on CPU.
+- `.venv/bin/python -m pytest -q` → 59 passed, ≈ 11 s.
+- Train: `python -m facevae.cli train --config configs/<beta1|beta2|beta4|cvae|cvae_routed|cvae_wide|cvae_dropout>.yaml`
+  (3,000 steps ≈ 10–12 min alone on this CPU).
+- EBM: `train-ebm --config configs/ebm.yaml --set cvae_checkpoint=<cvae run>/checkpoint.pt` (≈ 3 min, 2 threads).
+- Classifier: `train-classifier --manifest data/celebahq64/manifest.csv --out artifacts/classifier --steps 1200` (≈ 17 min).
+- Eval: `scripts/run_eval_val_ebm.sh` (val, EBM steps), `scripts/run_eval_test.sh` (test, all 8 models),
+  `scripts/ablation_table.py`, `uncertainty`, `scm-demo`, `traverse`, `ebm-sample`.
+- Run dirs: `artifacts/runs/{beta1_vae-…37bcfb, beta2_vae-…3ccc3a, beta4_vae-…27a0c1, cvae-…e643b2,
+  ebm-…862375, cvae_routed-…3f867d, cvae_wide-…a8a05d, cvae_dropout-…43b779}`.
 
-## Decisions
-docs/decisions/0001 (manifest, join, splits), 0002 (likelihood, reductions).
+## Key results (test, FID with 2,000 samples)
+VAE 348 · β=4 269 · CVAE 303 · **CVAE + EBM (300 ULA steps) 202** · routing 303 · wide control 296 · dropout 326.
+EBM also doubles Smiling flip success (0.23 → 0.45). Routing is a negative result. Eyeglasses control fails.
 
-## Blockers
-1. Data: need CelebA-HQ images + mapping (`idx → orig_file`) + `list_attr_celeba.txt` (+ `identity_CelebA.txt`).
-   CelebA terms: ACCEPTED by the student on 2026-12-17 (non-commercial learning use only, no redistribution).
-2. Disk: this PC (3.8 GB free) is too small. Decision 2026-12-17: the student continues on ANOTHER PC with Claude. Do not download CelebA on this PC.
-3. On the new PC: recheck GPU, disk and Python (`python -m facevae.cli env`), then ask for a compute budget.
+## Limits
+- One training seed per model; differences of a few FID points may be noise.
+- 3,000 steps per model (≈ 8 epochs); FID from 2,000 samples is biased upward.
+- Classifier trained here (no pretrained CelebA classifier); Young is weak (bal. acc 0.80).
+- EBM: train chains 30 steps, sampling 300 steps; no replay buffer.
+- SCM graph is a hypothesis.
 
-## Next task
-When data exists: `prepare-celebahq` → `validate-manifest` → audit counts → pilot `train --config configs/baseline.yaml` (2,000 steps ≈ 9 min CPU).
-Without data: Stage 2 β-VAE code (config ladder, traversal command) and Stage 4 sampler test on a Gaussian potential can start.
+## Resource rules (learned)
+- Keep peak RAM < 5.5 GB: one heavy job at a time; images as uint8; `torch.no_grad()` in every inference loop.
+- `FACEVAE_THREADS=<n>` when two jobs share the CPU.
+
+## Next tasks (need a decision on budget)
+1. More seeds (3) for CVAE and CVAE + EBM.
+2. Longer CVAE training or stronger conditioning to fix Eyeglasses.
+3. EBM with longer training chains or a replay buffer; routing with `loss.balance_weight > 0`.

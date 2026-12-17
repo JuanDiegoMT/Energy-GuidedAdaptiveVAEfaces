@@ -16,9 +16,9 @@ States: **I** implemented · **S** smoke-tested · **T** trained on real data ·
 | R8 VAE shapes, reparam, grads | S1 | test_vae | I, S |
 | R9 explicit loss reductions, KL vs reference | S1 | test_losses | I, S |
 | R10 tiny-subset recon decreases | S1 | test_tiny_subset_reconstruction_improves | I, S (synthetic) |
-| R11 real-data counts and joins | S0 | prepare-celebahq + validate | **Blocked: data** |
-| R12 baseline VAE on CelebA-HQ 64 | S1 | pilot run, val loss, active units, grids | **Blocked: data** |
-| R13–R20 β-VAE, CVAE, EBM, Langevin, routing, causal, uncertainty, evaluation | S2–S6 | per-stage tests in master prompt | Not started |
+| R11 real-data counts and joins | S0 | prepare-celebahq + validate | I, S, T (real data) |
+| R12 baseline VAE on CelebA-HQ 64 | S1 | pilot run, val loss, active units, grids | I, S, T, E |
+| R13–R20 β-VAE, CVAE, EBM, Langevin, routing, causal, uncertainty, evaluation | S2–S6 | tests/test_stage{2..6}_*.py, docs/evidence/stage3_6.md | I, S, T, E (1 seed) |
 
 ## Stages (each starts only after the previous acceptance holds)
 0. Data and software foundation — done on synthetic data; real-data audit blocked.

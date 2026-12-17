@@ -11,6 +11,7 @@ dependencies = ["torch>=2.2", "torchvision>=0.17", "numpy", "pillow", "pyyaml"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+eval = ["pytorch-fid==0.3.0", "scipy"]  # install pytorch-fid with --no-deps to keep the CPU torch build
 
 [project.scripts]
 facevae = "facevae.cli:entry"

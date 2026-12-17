@@ -232,6 +232,41 @@ def _scm_demo(a):
     return 0
 
 
+def _uncertainty(a):
+    """Stage 5C report: model disagreement (MC dropout, z and y fixed) vs generative diversity (z varies),
+    plus calibration (ECE) of the classifier on real val images, deterministic vs MC dropout."""
+    from facevae.data.dataset import FaceDataset
+    from facevae.evaluation.classifier import _stack, load_classifier, predict
+    from facevae.evaluation.uncertainty import dropout_active, expected_calibration_error, mc_decode
+    from facevae.sampling.gaussian import all_conditions
+    model, ck = _load_model(a.checkpoint)
+    g = torch.Generator().manual_seed(a.seed)
+    combos = all_conditions(model.cond_dim)
+    y = combos[torch.arange(a.n) % len(combos)]
+    z = torch.randn(a.n, model.latent_dim, generator=g)
+    mean, var, _ = mc_decode(model, z, y, a.mc, generator_seed=a.seed)
+    with torch.no_grad():
+        div = torch.stack([model.decode(torch.randn(a.n, model.latent_dim, generator=g), y) for _ in range(a.mc)])
+    out = {"mc_samples": a.mc, "n": a.n,
+           "model_std_per_pixel_fixed_z_y": var.sqrt().mean().item(),
+           "generative_std_per_pixel_varying_z": div.std(0, unbiased=False).mean().item()}
+    clf, cck = load_classifier(a.classifier)
+    ds = FaceDataset(ck["config"]["data"]["manifest"], "val", cck["attributes"], cache=True)
+    x, yv = _stack(ds)
+    x = x.float() / 255
+    p_det = predict(clf, x)
+    torch.manual_seed(a.seed)
+    with dropout_active(clf), torch.no_grad():  # no_grad: without it autograd kept all activations (OOM)
+        p_mc = torch.stack([torch.cat([torch.sigmoid(clf(x[i:i + 64])) for i in range(0, len(x), 64)])
+                            for _ in range(a.mc)]).mean(0)
+    out["classifier_ece_val"] = {n: {"deterministic": expected_calibration_error(p_det[:, k], yv[:, k]),
+                                     "mc_dropout": expected_calibration_error(p_mc[:, k], yv[:, k])}
+                                 for k, n in enumerate(cck["attributes"])}
+    Path(a.out).write_text(json.dumps(out, indent=2))
+    print(json.dumps(out, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="facevae")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -319,6 +354,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--query", nargs="*", default=["Young|Eyeglasses=1", "Eyeglasses|Young=0"])
     s.add_argument("--out", required=True)
     s.set_defaults(fn=_scm_demo)
+    s = sub.add_parser("uncertainty", help="Stage 5C MC dropout report")
+    s.add_argument("checkpoint")
+    s.add_argument("--classifier", required=True)
+    s.add_argument("--n", type=int, default=64)
+    s.add_argument("--mc", type=int, default=20)
+    s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--out", required=True)
+    s.set_defaults(fn=_uncertainty)
     s = sub.add_parser("traverse", help="latent traversals of the highest-KL dimensions")
     s.add_argument("checkpoint")
     s.add_argument("--split", default="val", choices=["train", "val", "test"])
@@ -333,7 +376,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
-    torch.set_num_threads(os.cpu_count() or 1)
+    torch.set_num_threads(int(os.environ.get("FACEVAE_THREADS", os.cpu_count() or 1)))  # lower it when runs share the CPU
     a = build_parser().parse_args(argv)
     return a.fn(a)
 

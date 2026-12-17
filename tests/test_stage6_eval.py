@@ -57,3 +57,23 @@ def test_evaluate_pipeline_with_mocked_inception(tmp_path, monkeypatch):
                  "--out", str(out)]) == 0
     r = json.loads(out.read_text())
     assert np.isfinite(r["fid"]) and set(r["flip_sweeps"]) == set(names)
+
+
+def test_classifier_learns_synthetic_attribute(tmp_path):
+    """Regression: the first classifier (no BatchNorm) collapsed to a constant output on real data."""
+    from facevae.data.dataset import FaceDataset
+    from facevae.data.synthetic import make_synthetic_dataset
+    from facevae.evaluation.classifier import _stack, predict
+    torch.manual_seed(0)
+    mp = make_synthetic_dataset(tmp_path, n=64, attributes=["Eyeglasses"], seed=0)
+    x, y = _stack(FaceDataset(mp, "train", ["Eyeglasses"], cache=True))
+    x = x.float() / 255
+    m = AttrClassifier(1, width=8)
+    opt = torch.optim.Adam(m.parameters(), lr=3e-3)
+    for _ in range(60):
+        loss = torch.nn.functional.binary_cross_entropy_with_logits(m(x), y)
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+    acc = attribute_metrics(predict(m, x), y, ["Eyeglasses"])["Eyeglasses"]["balanced_accuracy"]
+    assert acc > 0.8

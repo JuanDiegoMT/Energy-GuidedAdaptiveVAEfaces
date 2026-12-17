@@ -20,8 +20,8 @@ class AttrClassifier(nn.Module):
         c = [width, width * 2, width * 4, width * 8]
         layers, cin = [], 3
         for co in c:
-            layers += [nn.Conv2d(cin, co, 3, padding=1), nn.ReLU(), nn.Conv2d(co, co, 3, stride=2, padding=1),
-                       nn.ReLU()]
+            layers += [nn.Conv2d(cin, co, 3, padding=1), nn.BatchNorm2d(co), nn.ReLU(),
+                       nn.Conv2d(co, co, 3, stride=2, padding=1), nn.BatchNorm2d(co), nn.ReLU()]
             cin = co
         self.features = nn.Sequential(*layers, nn.AdaptiveAvgPool2d(1), nn.Flatten())
         self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(c[-1], n_attr))
@@ -51,8 +51,10 @@ def predict(model, images: torch.Tensor, batch: int = 256) -> torch.Tensor:
 
 
 def _stack(ds):
-    b = next(iter(DataLoader(ds, batch_size=len(ds), shuffle=False)))
-    return b["image"], b["attributes"]
+    """uint8 images [N,3,64,64] (4x less RAM than float) and float labels [N,K]."""
+    x = torch.from_numpy(ds._cache).permute(0, 3, 1, 2).contiguous()
+    y = torch.tensor([[float(r.attributes[c]) for c in ds._cols] for r in ds.rows])
+    return x, y
 
 
 def train_classifier(manifest, attributes, out_dir, steps: int = 1500, batch: int = 128, lr: float = 1e-3,
@@ -75,7 +77,7 @@ def train_classifier(manifest, attributes, out_dir, steps: int = 1500, batch: in
     for step in range(1, steps + 1):
         m.train()
         idx = torch.randint(0, len(xtr), (batch,), generator=g)
-        x = xtr[idx]
+        x = xtr[idx].float() / 255
         flip = torch.rand(batch, generator=g) < 0.5  # label-preserving augmentation: horizontal flip
         x = torch.where(flip[:, None, None, None], x.flip(3), x)
         loss = lossf(m(x), ytr[idx])
@@ -83,7 +85,7 @@ def train_classifier(manifest, attributes, out_dir, steps: int = 1500, batch: in
         loss.backward()
         opt.step()
         if step % eval_every == 0 or step == steps:
-            met = attribute_metrics(predict(m, xva), yva, attributes)
+            met = attribute_metrics(predict(m, xva.float() / 255), yva, attributes)
             score = sum(met[a]["balanced_accuracy"] for a in attributes) / len(attributes)
             log.append({"step": step, "loss": loss.item(), "val_mean_balanced_accuracy": score,
                         "seconds": round(time.time() - t0, 1)})

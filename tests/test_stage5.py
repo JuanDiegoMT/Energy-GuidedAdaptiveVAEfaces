@@ -119,3 +119,27 @@ def test_scm_demo_cli(tmp_path):
                  "--query", "Young|Smiling=1", "--out", str(out)]) == 0
     r = json.loads(out.read_text())
     assert "P(Young=1 | do(Smiling=1))" in r["queries"]
+
+
+def test_uncertainty_cli(tmp_path):
+    import json
+
+    from facevae.cli import main
+    from facevae.config import load_config
+    from facevae.data.synthetic import make_synthetic_dataset
+    from facevae.training.loop import train
+    names = ["Smiling", "Eyeglasses"]
+    mp = make_synthetic_dataset(tmp_path / "d", n=24, attributes=names, seed=0)
+    cfg = load_config(None, {"name": "u", "output_dir": str(tmp_path / "r"),
+                             "data": {"manifest": str(mp), "attributes": names, "batch_size": 4},
+                             "model": {"latent_dim": 8, "channels": [8, 16, 32, 64], "conditional": True,
+                                       "dropout": 0.2},
+                             "train": {"max_steps": 2, "device": "cpu"}})
+    ck = train(cfg) / "checkpoint.pt"
+    assert main(["train-classifier", "--manifest", str(mp), "--attributes", *names, "--out", str(tmp_path / "c"),
+                 "--steps", "2"]) == 0
+    out = tmp_path / "u.json"
+    assert main(["uncertainty", str(ck), "--classifier", str(tmp_path / "c/classifier.pt"), "--n", "4", "--mc", "3",
+                 "--out", str(out)]) == 0
+    r = json.loads(out.read_text())
+    assert r["model_std_per_pixel_fixed_z_y"] > 0 and set(r["classifier_ece_val"]) == set(names)

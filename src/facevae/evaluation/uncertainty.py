@@ -39,7 +39,7 @@ def mc_decode(model, z, y, n: int, generator_seed: int | None = None):
 
 def expected_calibration_error(p: torch.Tensor, y: torch.Tensor, bins: int = 10) -> float:
     """Binary ECE: sum_b |B_b|/N * |mean(y in b) - mean(p in b)|, equal-width bins on p."""
-    p, y = p.flatten().float(), y.flatten().float()
+    p, y = p.flatten().float().contiguous(), y.flatten().float()
     edges = torch.linspace(0, 1, bins + 1)
     idx = torch.bucketize(p, edges[1:-1], right=True)
     ece = 0.0
