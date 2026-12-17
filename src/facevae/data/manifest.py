@@ -180,3 +180,18 @@ def assign_splits(rows: list[ManifestRow], fractions=(0.8, 0.1, 0.1), seed: int 
         where[g] = "train" if i < n_train else "val" if i < n_train + n_val else "test"
     return [ManifestRow(r.sample_id, r.image_path, where[key(r)], r.original_id, r.identity, list(r.attributes))
             for r in rows]
+
+
+def drop_cross_split_duplicates(rows: list[ManifestRow], groups: list[list[str]]) -> tuple[list[ManifestRow], list[str]]:
+    """Pixel-identical images in different splits leak test data. Keep the copy in the
+    earliest split (train < val < test) and drop the others. Same-split duplicates stay."""
+    split_of = {r.sample_id: r.split for r in rows}
+    rank = {s: i for i, s in enumerate(SPLITS)}
+    drop = set()
+    for g in groups:
+        ids = [i for i in g if i in split_of]
+        if len({split_of[i] for i in ids}) < 2:
+            continue
+        best = min(rank[split_of[i]] for i in ids)
+        drop |= {i for i in ids if rank[split_of[i]] > best}
+    return [r for r in rows if r.sample_id not in drop], sorted(drop)

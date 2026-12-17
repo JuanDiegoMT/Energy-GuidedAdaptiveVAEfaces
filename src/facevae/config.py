@@ -16,6 +16,7 @@ class DataConfig:
     num_workers: int = 0
     train_limit: int | None = None  # use only the first N training rows (debug/overfit)
     val_limit: int | None = None
+    cache_images: bool = False  # decode all images into RAM once (fast CPU training)
 
 
 @dataclass

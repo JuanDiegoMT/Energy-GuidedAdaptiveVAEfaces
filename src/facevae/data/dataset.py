@@ -20,7 +20,7 @@ from facevae.data.manifest import read_manifest
 
 class FaceDataset(Dataset):
     def __init__(self, manifest_path, split: str, attributes: list[str] | None = None,
-                 limit: int | None = None):
+                 limit: int | None = None, cache: bool = False):
         self.manifest = read_manifest(manifest_path)
         names = self.manifest.attribute_names
         attributes = list(attributes or [])
@@ -33,14 +33,20 @@ class FaceDataset(Dataset):
         if limit is not None:
             self.rows = self.rows[:limit]
         self.root = Path(self.manifest.root)
+        # cache=True: decode every image once into a uint8 array [N,64,64,3] (≈12 KB/image).
+        self._cache = np.stack([self._load(r) for r in self.rows]) if cache and self.rows else None
+
+    def _load(self, r) -> np.ndarray:
+        with Image.open(self.root / r.image_path) as im:
+            return np.asarray(im.convert("RGB"), dtype=np.uint8)
 
     def __len__(self) -> int:
         return len(self.rows)
 
     def __getitem__(self, i: int) -> dict:
         r = self.rows[i]
-        with Image.open(self.root / r.image_path) as im:
-            arr = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
+        raw = self._cache[i] if self._cache is not None else self._load(r)
+        arr = raw.astype(np.float32) / 255.0
         image = torch.from_numpy(arr).permute(2, 0, 1).contiguous()
         vals = [r.attributes[c] for c in self._cols]
         attrs = torch.tensor([0.0 if v is None else float(v) for v in vals], dtype=torch.float32)

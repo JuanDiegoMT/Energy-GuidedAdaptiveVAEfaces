@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -38,6 +39,16 @@ def _validate(a):
     return 0 if rep.ok else 1
 
 
+def _dedupe(a):
+    from facevae.data.manifest import drop_cross_split_duplicates, read_manifest, validate_manifest, write_manifest
+    m = read_manifest(a.manifest)
+    rep = validate_manifest(m)
+    rows, dropped = drop_cross_split_duplicates(m.rows, rep.duplicate_pixels)
+    write_manifest(rows, m.attribute_names, a.manifest)
+    print(json.dumps({"duplicate_groups": len(rep.duplicate_pixels), "dropped": dropped, "rows": len(rows)}))
+    return 0
+
+
 def _prepare(a):
     from facevae.data.celebahq import join_celebahq, parse_celeba_attributes, parse_hq_mapping, \
         parse_identities, prepare_image
@@ -47,15 +58,18 @@ def _prepare(a):
     rows, report = join_celebahq(parse_hq_mapping(a.mapping), names, table, ids, a.attributes, a.out_template)
     out = Path(a.out)
     src_dir = Path(a.hq_dir)
-    kept, missing_src = [], []
+    kept, missing_src, jobs = [], [], []
     for r in rows:
         idx = int(r.sample_id[2:])
         src = src_dir / a.src_template.format(idx=idx)
         if not src.is_file():
             missing_src.append(idx)
             continue
-        prepare_image(src, out / r.image_path)
+        jobs.append((src, out / r.image_path))
         kept.append(r)
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(max_workers=a.workers) as ex:
+        list(ex.map(prepare_image, [j[0] for j in jobs], [j[1] for j in jobs], chunksize=64))
     by_id = ids is not None and all(r.identity for r in kept)
     rows = assign_splits(kept, (0.8, 0.1, 0.1), seed=a.split_seed, by_identity=by_id)
     p = write_manifest(rows, a.attributes, out / "manifest.csv")
@@ -103,6 +117,29 @@ def _reconstruct(a):
     return 0
 
 
+def _traverse(a):
+    from torch.utils.data import DataLoader
+
+    from facevae.data.dataset import FaceDataset
+    from facevae.evaluation.traversal import save_traversal, top_kl_dims
+    from facevae.losses import kl_per_dim
+    model, ck = _load_model(a.checkpoint)
+    ds = FaceDataset(ck["config"]["data"]["manifest"], a.split, ck["config"]["data"]["attributes"], limit=a.n_eval)
+    batch = next(iter(DataLoader(ds, batch_size=len(ds), shuffle=False)))
+    with torch.no_grad():
+        mu, logvar = model.encode(batch["image"])
+    kl = kl_per_dim(mu, logvar)
+    dims = top_kl_dims(kl, a.n_dims)
+    values = torch.linspace(-a.range, a.range, a.steps)
+    z0 = mu[a.base_index] if a.base_index >= 0 else torch.zeros(model.latent_dim)
+    save_traversal(model, z0, dims, values, a.out)
+    info = {"dims": dims, "kl": [round(kl[d].item(), 3) for d in dims], "values": values.tolist(),
+            "base": batch["id"][a.base_index] if a.base_index >= 0 else "zero", "split": a.split}
+    Path(a.out).with_suffix(".json").write_text(json.dumps(info, indent=2))
+    print(json.dumps(info))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="facevae")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -119,6 +156,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", default=None)
     s.add_argument("--no-images", action="store_true")
     s.set_defaults(fn=_validate)
+    s = sub.add_parser("dedupe-manifest", help="drop val/test copies of pixel-identical train images (in place)")
+    s.add_argument("manifest")
+    s.set_defaults(fn=_dedupe)
     s = sub.add_parser("prepare-celebahq", help="join CelebA-HQ images with CelebA labels")
     s.add_argument("--hq-dir", required=True, help="folder with CelebA-HQ images")
     s.add_argument("--src-template", default="{idx}.jpg", help="source file name, e.g. {idx}.jpg")
@@ -129,6 +169,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--out", required=True)
     s.add_argument("--out-template", default="{idx:05d}.png")
     s.add_argument("--split-seed", type=int, default=0)
+    s.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     s.set_defaults(fn=_prepare)
     s = sub.add_parser("train")
     s.add_argument("--config", required=True)
@@ -147,11 +188,21 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--n", type=int, default=8)
     s.add_argument("--out", required=True)
     s.set_defaults(fn=_reconstruct)
+    s = sub.add_parser("traverse", help="latent traversals of the highest-KL dimensions")
+    s.add_argument("checkpoint")
+    s.add_argument("--split", default="val", choices=["train", "val", "test"])
+    s.add_argument("--n-eval", type=int, default=512, help="images used to rank dims by KL")
+    s.add_argument("--n-dims", type=int, default=10)
+    s.add_argument("--steps", type=int, default=9)
+    s.add_argument("--range", type=float, default=3.0)
+    s.add_argument("--base-index", type=int, default=0, help="-1 = z0 is zero")
+    s.add_argument("--out", required=True)
+    s.set_defaults(fn=_traverse)
     return p
 
 
 def main(argv=None) -> int:
-    torch.set_num_threads(max(1, torch.get_num_threads()))
+    torch.set_num_threads(os.cpu_count() or 1)
     a = build_parser().parse_args(argv)
     return a.fn(a)
 

@@ -87,3 +87,12 @@ def test_identity_disjoint_split_is_reproducible():
 def test_identity_split_requires_identity():
     with pytest.raises(ValueError, match="identity"):
         assign_splits([_row(0)], (0.8, 0.1, 0.1), seed=0, by_identity=True)
+
+
+def test_drop_cross_split_duplicates_keeps_train_copy():
+    from facevae.data.manifest import ManifestRow, drop_cross_split_duplicates
+    rows = [ManifestRow(i, f"{i}.png", s, None, None, []) for i, s in
+            [("a", "train"), ("b", "test"), ("c", "val"), ("d", "test"), ("e", "train"), ("f", "train")]]
+    kept, dropped = drop_cross_split_duplicates(rows, [["a", "b"], ["c", "d"], ["e", "f"]])
+    assert dropped == ["b", "d"]
+    assert [r.sample_id for r in kept] == ["a", "c", "e", "f"]

@@ -67,8 +67,10 @@ def train(cfg: Config, resume=None) -> Path:
     device = resolve_device(cfg.train.device)
     cfgd = cfg.to_dict()
     mhash = manifest_sha256(cfg.data.manifest)
-    train_ds = FaceDataset(cfg.data.manifest, "train", cfg.data.attributes, limit=cfg.data.train_limit)
-    val_ds = FaceDataset(cfg.data.manifest, "val", cfg.data.attributes, limit=cfg.data.val_limit)
+    train_ds = FaceDataset(cfg.data.manifest, "train", cfg.data.attributes, limit=cfg.data.train_limit,
+                           cache=cfg.data.cache_images)
+    val_ds = FaceDataset(cfg.data.manifest, "val", cfg.data.attributes, limit=cfg.data.val_limit,
+                         cache=cfg.data.cache_images)
     if len(train_ds) == 0:
         raise ValueError("training split is empty")
 
