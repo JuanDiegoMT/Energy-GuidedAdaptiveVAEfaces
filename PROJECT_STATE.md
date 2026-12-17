@@ -22,7 +22,7 @@ docs/decisions/0001 (manifest, join, splits), 0002 (likelihood, reductions).
 
 ## Blockers
 1. Data: need CelebA-HQ images + mapping (`idx → orig_file`) + `list_attr_celeba.txt` (+ `identity_CelebA.txt`).
-   Needs acceptance of CelebA non-commercial terms by the person.
+   CelebA terms: ACCEPTED by the student on 2026-12-17 (non-commercial learning use only, no redistribution).
 2. Disk: this PC (3.8 GB free) is too small. Decision 2026-12-17: the student continues on ANOTHER PC with Claude. Do not download CelebA on this PC.
 3. On the new PC: recheck GPU, disk and Python (`python -m facevae.cli env`), then ask for a compute budget.
 
