@@ -31,9 +31,11 @@ removed. Decision: `docs/decisions/0003-data-source-and-dedupe.md`.
 ## Key results (test, FID with 2,000 samples)
 VAE 348 · β=4 269 · CVAE 303 · **CVAE + EBM (300 ULA steps) 202** · routing 303 · wide control 296 · dropout 326.
 EBM also doubles Smiling flip success (0.23 → 0.45). Routing is a negative result. Eyeglasses control fails.
+**3 seeds (CVAE vs CVAE + EBM):** FID 326.7 ± 20.7 → 215.0 ± 11.9; paired change −112 ± 10 on every seed.
+Smiling flip 0.23 ± 0.04 → 0.44 ± 0.02. Runs: `cvae_s{1,2}-*`, `ebm_s{1,2}-*`.
 
 ## Limits
-- One training seed per model; differences of a few FID points may be noise.
+- Three seeds only for CVAE and CVAE + EBM; one seed for the rest. Seed sd ≈ 21 FID, so single-seed gaps < ~40 FID are noise.
 - 3,000 steps per model (≈ 8 epochs); FID from 2,000 samples is biased upward.
 - Classifier trained here (no pretrained CelebA classifier); Young is weak (bal. acc 0.80).
 - EBM: train chains 30 steps, sampling 300 steps; no replay buffer.
@@ -44,6 +46,5 @@ EBM also doubles Smiling flip success (0.23 → 0.45). Routing is a negative res
 - `FACEVAE_THREADS=<n>` when two jobs share the CPU.
 
 ## Next tasks (need a decision on budget)
-1. More seeds (3) for CVAE and CVAE + EBM.
-2. Longer CVAE training or stronger conditioning to fix Eyeglasses.
-3. EBM with longer training chains or a replay buffer; routing with `loss.balance_weight > 0`.
+1. Longer CVAE training or stronger conditioning to fix Eyeglasses.
+2. EBM with longer training chains or a replay buffer; routing with `loss.balance_weight > 0`.

@@ -34,7 +34,7 @@ _MODEL = None
 
 
 @torch.no_grad()
-def inception_features(images: torch.Tensor, batch: int = 100) -> np.ndarray:
+def inception_features(images: torch.Tensor, batch: int = 50) -> np.ndarray:
     global _MODEL
     if _MODEL is None:
         from pytorch_fid.inception import InceptionV3

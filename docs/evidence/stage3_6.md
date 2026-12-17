@@ -69,3 +69,20 @@ failure (glasses are rare, 5 %), not a classifier failure.
 ## Artifacts (local, not in Git)
 `artifacts/eval/*.json`, `artifacts/ablation_table.md`, `artifacts/uncertainty.json`, `artifacts/scm_demo.json`,
 `artifacts/runs/*/{samples,reconstructions,traversal}.png`, `artifacts/runs/ebm-*/guided_*.png`.
+
+## Seed replication: CVAE vs CVAE + EBM (3 training seeds, test split)
+Seeds 0, 1, 2 (`train.seed` for the CVAE, `seed` for its EBM). Same configs and budgets; EBM 300 ULA steps.
+Sampling z / Langevin noise seed fixed at 0 for all. Script: `scripts/run_seeds.sh`. Summary: `artifacts/eval/seeds_summary.json`.
+
+| metric | CVAE (mean ± sd) | CVAE + EBM (mean ± sd) |
+|---|---|---|
+| FID ↓ | 326.7 ± 20.7 (303, 340, 337) | **215.0 ± 11.9** (202, 219, 225) |
+| Smiling flip success ↑ | 0.225 ± 0.039 | **0.435 ± 0.016** |
+| Smiling balanced acc ↑ | 0.607 ± 0.017 | **0.732 ± 0.013** |
+| joint accuracy ↑ | 0.238 ± 0.013 | **0.337 ± 0.004** |
+| Young flip success ↑ | 0.062 ± 0.009 | 0.119 ± 0.013 |
+
+Paired FID change per seed: −101, −121, −112 (mean −112 ± 10). The EBM gain is consistent across all three
+seeds and much larger than the seed-to-seed spread, so it is not training-seed noise (n = 3; same z sample).
+The CVAE seed spread (sd ≈ 21 FID) also shows that single-seed gaps below ~40 FID in the ladder above
+(e.g. CVAE 303 vs wide 296 vs routing 303) cannot be separated from noise.
