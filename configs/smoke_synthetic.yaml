@@ -1,0 +1,20 @@
+# CPU smoke run on the SYNTHETIC fixture. Checks the pipeline only, not face quality.
+name: smoke_synthetic
+output_dir: artifacts/runs
+data:
+  manifest: artifacts/synthetic/manifest.csv
+  attributes: [Smiling, Eyeglasses, Young]
+  batch_size: 8
+model:
+  latent_dim: 16
+  channels: [16, 32, 64, 128]
+loss:
+  beta: 1.0
+  obs_std: 0.1
+train:
+  max_steps: 200
+  lr: 0.001
+  seed: 0
+  device: cpu
+  log_every: 10
+  ckpt_every: 100

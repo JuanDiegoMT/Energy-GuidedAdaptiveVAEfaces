@@ -1,0 +1,22 @@
+# Baseline VAE (beta = 1) on CelebA-HQ 64x64. BLOCKED until data/celebahq64/manifest.csv exists.
+# max_steps is the pilot budget; raise it only after a stated compute budget.
+name: baseline_vae
+output_dir: artifacts/runs
+data:
+  manifest: data/celebahq64/manifest.csv
+  attributes: [Smiling, Eyeglasses, Young]
+  batch_size: 64
+  num_workers: 0
+model:
+  latent_dim: 64
+  channels: [32, 64, 128, 256]
+loss:
+  beta: 1.0
+  obs_std: 0.1
+train:
+  max_steps: 2000
+  lr: 0.0005
+  seed: 0
+  device: auto
+  log_every: 50
+  ckpt_every: 500

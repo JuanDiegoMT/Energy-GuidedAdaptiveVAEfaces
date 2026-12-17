@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "facevae"
+version = "0.1.0"
+description = "Energy-Guided Adaptive VAE for controllable 64x64 face generation (staged research code)"
+requires-python = ">=3.10"
+dependencies = ["torch>=2.2", "torchvision>=0.17", "numpy", "pillow", "pyyaml"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+facevae = "facevae.cli:entry"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = ["slow: long or dataset/GPU runs, excluded from the fast suite"]
+addopts = "-m 'not slow'"

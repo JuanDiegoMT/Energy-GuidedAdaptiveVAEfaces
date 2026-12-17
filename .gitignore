@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.egg-info/
+# data, runs, checkpoints and generated images stay local
+/data/
+/artifacts/
+*.pt
+*.tmp
+# local LLM change log
+LLMdoneAndChanged.md
