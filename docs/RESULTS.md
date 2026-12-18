@@ -1,12 +1,13 @@
 # Final results (2026-12-18)
 
 ## Best model
-A conditional VAE (64-D latent; labels Smiling, Eyeglasses, Young) with three training stages:
+A conditional VAE (64-D latent; labels Smiling, Eyeglasses, Young) with a **latent energy-based prior**:
 1. CVAE, 6,000 steps, rows with eyeglasses repeated 5× (`configs/cvae_glasses_long.yaml`).
-2. Latent flow-matching prior on the frozen latent space, with classifier-free guidance and EMA (`configs/flow.yaml`).
-3. Decoder-only fine-tune, 2,000 more steps, pixel loss, lower learning rate (2e-4). The encoder is frozen, so the flow stays valid.
+2. Multi-scale latent EBM on the frozen latent space: U = ½‖z‖² + (a/s)·e(z, θ, y) (`configs/ms_ebm.yaml`).
+3. Decoder-only fine-tune, 2,000 more steps, pixel loss, lower learning rate (2e-4). The encoder is frozen, so the prior stays valid.
 
-Sampling: noise → 100 Euler steps with guidance w = 3 → decoder. About 0.003 s per image on CPU.
+Sampling: noise → 100 steps along the energy gradient with guidance w = 3 → decoder. About 0.004 s per image on CPU.
+A flow-matching prior (`configs/flow.yaml`) gives the **same quality** (84.9 vs 84.4; the difference is noise).
 
 ## Main table (test split, FID with 2,000 samples, mean ± sd over 3 training seeds)
 | model | FID ↓ | joint label accuracy ↑ | Smiling flip ↑ | glasses flip ↑ | Young flip ↑ |
@@ -15,15 +16,20 @@ Sampling: noise → 100 Euler steps with guidance w = 3 → decoder. About 0.003
 | CVAE, oversampled, 6,000 steps | 233.9 ± 2.3 | 0.29 | 0.45 | 0.17 | 0.11 |
 | + latent EBM (300 Langevin steps) | 146.6 ± 1.4 | 0.41 | 0.66 | 0.12 | 0.16 |
 | + latent flow prior, w = 3 (instead of the EBM) | 88.5 ± 0.1 | 0.79 | 0.97 | 0.85 | 0.71 |
-| **+ decoder fine-tune, pixel loss** | **84.9 ± 0.9** (85.6, 83.9, 85.1) | **0.83 ± 0.01** | 0.97 | 0.84 ± 0.04 | 0.75 |
+| flow prior + decoder fine-tune | 84.9 ± 0.9 (85.6, 83.9, 85.1) | 0.83 ± 0.01 | 0.97 | 0.84 ± 0.04 | 0.75 |
+| old EBM + decoder fine-tune | 144.5 ± 4.0 | 0.44 | 0.68 | 0.14 | 0.18 |
+| **multi-scale EBM, w = 3, + decoder fine-tune** | **84.4 ± 0.8** (85.3, 84.1, 83.7) | 0.81 ± 0.01 | 0.97 | 0.84 ± 0.01 | 0.71 |
+| latents of real test faces, same decoder (reference) | 82.5 ± 1.6 | — | — | — | — |
 | real val faces vs test (floor) | 10.6 | — | — | — | — |
 
 Full ablations: `docs/evidence/stage3_6.md`. Published models: `docs/sota_comparison.md`.
 
 ## What worked and what did not
 - **Worked:** longer training, a learned latent prior (EBM, then flow), guidance for label control, oversampling of glasses.
-- **The flow replaces the EBM.** The final model is therefore not energy-guided. The EBM is a real gain over N(0, I)
-  (−87 FID), but the flow prior on the same latents is 58 FID better.
+- **The new EBM closes the gap to the flow.** The old EBM failed because of its training (one noise level, short
+  Langevin chains, no guidance), not because it is an energy. Same latents and same network size as the flow.
+- **The decoder is now the limit.** Latents of real faces give FID 82.5 with this decoder; our prior gives 84.4.
+  A better latent prior can gain only about 2 points.
 - **Did not work:** adaptive routing (no gain over one decoder; a wide decoder of equal size is better), σ = 0.05,
   labels at every decoder layer, VGG16 perceptual loss (sharper images, but worse FID).
 
@@ -32,16 +38,18 @@ Full ablations: `docs/evidence/stage3_6.md`. Published models: `docs/sota_compar
   fine detail, and the pixel loss averages over what is missing.
 - FID is far from the floor (85 vs 10.6) and is not comparable with published values.
 - **Glasses change more than glasses.** When only glasses are switched, another predicted label changes in 30 % of
-  cases. In the sample grid the glasses are almost always dark sunglasses, and the face can change too.
+  cases (flow) or 26 % (multi-scale EBM). In the sample grid the glasses are almost always dark sunglasses, and the face can change too.
 - Label metrics use our own classifier (balanced accuracy on real test faces: 0.93 / 0.97 / 0.80). Guidance can
   exaggerate what that classifier detects.
 - The last step adds 2,000 steps. The gain (−3.6 FID) comes from more training at a lower rate, not from a new loss.
+- The new EBM is close to a diffusion model whose score is the gradient of a scalar energy. It is not a classic EBM
+  trained with MCMC negatives. The report must say this.
 - Guidance and perceptual weight were chosen on val with seed 0 only. The test split was used for several models
   during the project, so small test differences need caution.
 - The causal module uses a hypothesised graph. It supports no causal claim about real faces.
 - The data are celebrity photos with subjective, biased labels ("Young"). Do not use the model on real people.
 
-## How to reproduce (CPU, about 45 min per seed with evaluation; peak RAM < 5.5 GB)
+## How to reproduce (CPU, about 1 h per seed with evaluation; peak RAM < 5.5 GB)
 Data and hashes: `docs/decisions/0003-data-source-and-dedupe.md`. Run the commands from the repo root:
 ```sh
 P=.venv/bin/python; S=0
@@ -50,7 +58,11 @@ $P -m facevae.cli train-classifier --manifest data/celebahq64/manifest.csv --out
 $P -m facevae.cli train --config configs/cvae_glasses_long.yaml --set train.seed=$S --set name=cvae_glasses_long_s$S
 C=$(ls -d artifacts/runs/cvae_glasses_long_s$S-*)/checkpoint.pt
 $P -m facevae.cli train-flow --config configs/flow.yaml --set cvae_checkpoint=$C --set seed=$S --set name=flow_glasses_long_s$S
+$P -m facevae.cli train-ms-ebm --config configs/ms_ebm.yaml --set cvae_checkpoint=$C --set seed=$S --set name=ms_ebm_s$S
 scripts/run_decft.sh $S test 2000 0     # fine-tune + evaluate -> artifacts/eval/test_decft_s${S}_n2000_p0.json
+$P -m facevae.cli evaluate $(ls -d artifacts/runs/decft_s${S}_n2000_p0-*)/checkpoint.pt --split test \
+  --classifier artifacts/classifier/classifier.pt --ms-ebm $(ls -d artifacts/runs/ms_ebm_s$S-*)/flow.pt \
+  --flow-steps 100 --guidance 3 --out artifacts/eval/test_ms_ebm_s$S.json
 $P scripts/compare_samples.py $(ls -d artifacts/runs/decft_s${S}_n2000_p0-*)/checkpoint.pt \
   $(ls -d artifacts/runs/flow_glasses_long_s$S-*)/flow.pt artifacts/samples_final_s$S.png
 ```

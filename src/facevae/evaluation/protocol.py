@@ -25,10 +25,10 @@ from facevae.evaluation.fid import fid_from_features, inception_features
 
 
 def generate(model, z0, y, energy=None, steps: int = 0, step_size: float = 0.01, generator=None, flow=None):
-    """flow: optional (VelocityNet, ode_steps, guidance); maps z0 to the prior sample before decoding."""
+    """flow: optional (VelocityNet, ode_steps, guidance) or a callable (z0, y) -> z; applied before decoding."""
     if flow is not None:
         from facevae.models.flow import sample_flow
-        z0 = sample_flow(flow[0], z0, y, flow[1], flow[2])
+        z0 = flow(z0, y) if callable(flow) else sample_flow(flow[0], z0, y, flow[1], flow[2])
     if energy is not None and steps > 0:
         from facevae.models.energy import total_potential
         from facevae.sampling.langevin import langevin
@@ -37,6 +37,17 @@ def generate(model, z0, y, energy=None, steps: int = 0, step_size: float = 0.01,
     with torch.no_grad():
         return torch.cat([model.decode(z0[i:i + 500], None if y is None else y[i:i + 500])
                           for i in range(0, len(z0), 500)])
+
+
+def multiscale_prior(net, steps=100, guidance=1.0, mcmc=0, step_scale=0.2, seed=0):
+    """Callable prior for `generate`. The noise seed is fixed, so flip sweeps use the same noise for y = 0 and 1."""
+    from facevae.models.multiscale_energy import sample_multiscale
+
+    def prior(z0, y):
+        z, prior.info = sample_multiscale(net, z0, y, steps, guidance, mcmc, step_scale, seed)
+        return z
+    prior.info = {}
+    return prior
 
 
 def check_flow_matches(flow_meta: dict, checkpoint, ck: dict) -> None:
@@ -78,7 +89,7 @@ def flip_sweeps(model, clf, z, y_base, names, energy=None, steps=0, step_size=0.
 
 def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_path=None, langevin_steps=0,
                    step_size=0.01, cache_dir="artifacts/eval_cache", n_sweep=500, flow_path=None, flow_steps=100,
-                   guidance=1.0, flow_ema=True) -> dict:
+                   guidance=1.0, flow_ema=True, ms_ebm_path=None, mcmc=0, mcmc_scale=0.2) -> dict:
     from facevae.cli import _load_model
     model, ck = _load_model(checkpoint)
     data = ck["config"]["data"]
@@ -87,9 +98,16 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
     if energy_path:
         from facevae.training.ebm import file_sha256, load_energy
         energy, meta = load_energy(energy_path)
-        if meta["cvae_sha256"] != file_sha256(checkpoint):
+        if meta["cvae_sha256"] not in (file_sha256(checkpoint), ck.get("extra", {}).get("latent_parent_sha256")):
             raise ValueError("energy model belongs to another checkpoint")
     flow = None
+    if ms_ebm_path:
+        if flow_path or energy_path:
+            raise ValueError("use one prior: --ms-ebm, --flow or --energy")
+        from facevae.training.multiscale_ebm import load_multiscale
+        net, meta = load_multiscale(ms_ebm_path)
+        check_flow_matches(meta, checkpoint, ck)
+        flow = multiscale_prior(net, flow_steps, guidance, mcmc, mcmc_scale, seed)
     if flow_path:
         from facevae.training.flow import load_flow
         net, meta = load_flow(flow_path, flow_ema)
@@ -102,6 +120,7 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
            "n_generated": n, "seed": seed, "langevin_steps": langevin_steps if energy is not None else 0,
            "step_size": step_size, "flow": str(flow_path) if flow_path else None,
            "flow_steps": flow_steps if flow else 0, "guidance": guidance if flow else None, "flow_ema": flow_ema,
+           "ms_ebm": str(ms_ebm_path) if ms_ebm_path else None, "mcmc": mcmc, "mcmc_scale": mcmc_scale,
            "params_generator": sum(p.numel() for p in model.parameters()),
            "manifest_sha256": manifest_sha256(data["manifest"]),
            "recon": {k: rec[k] for k in ("loss", "recon_nll", "kl", "mse_pixel_posterior_mean", "active_units")}}
@@ -114,6 +133,7 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
     t0 = time.time()
     x = generate(model, z0, y, energy, langevin_steps, step_size, g, flow)
     res["seconds_per_image"] = (time.time() - t0) / n
+    res["mala_accept"] = flow.info.get("accept") if ms_ebm_path else None
     res["fid"] = fid_from_features(inception_features(x), real_features(data["manifest"], split, cache_dir))
     res["fid_reference_n"] = len(ds)
     res["hf_energy"] = high_frequency_energy(x)

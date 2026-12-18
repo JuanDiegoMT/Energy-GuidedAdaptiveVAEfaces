@@ -23,6 +23,7 @@ from facevae.training.ebm import cache_posterior, file_sha256
 @dataclass
 class FlowConfig:
     name: str = "flow"
+    kind: str = "velocity"  # velocity (flow matching) | energy (multi-scale EBM)
     output_dir: str = "artifacts/runs"
     cvae_checkpoint: str = ""
     latent_cache: str = ""  # optional: <ebm run>/latent_cache.pt
@@ -48,6 +49,8 @@ def load_flow_config(path, overrides: dict | None = None) -> FlowConfig:
     cfg = FlowConfig(**raw)
     if cfg.max_steps <= 0 or not cfg.cvae_checkpoint:
         raise ValueError("flow needs max_steps > 0 and cvae_checkpoint")
+    if cfg.kind not in ("velocity", "energy"):
+        raise ValueError(f"unknown kind {cfg.kind}")
     return cfg
 
 
@@ -71,7 +74,12 @@ def train_flow(cfg: FlowConfig) -> Path:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     run = Path(cfg.output_dir) / f"{cfg.name}-{stamp}-{uuid.uuid4().hex[:6]}"
     run.mkdir(parents=True)
-    net = VelocityNet(model.latent_dim, model.cond_dim, cfg.hidden, cfg.depth)
+    if cfg.kind == "energy":
+        from facevae.models.multiscale_energy import MultiscaleEnergy, denoising_loss
+        net_cls, loss_fn = MultiscaleEnergy, denoising_loss
+    else:
+        net_cls, loss_fn = VelocityNet, flow_matching_loss
+    net = net_cls(model.latent_dim, model.cond_dim, cfg.hidden, cfg.depth)
     ema = EMA(net, cfg.ema_decay)
     opt = torch.optim.AdamW(net.parameters(), lr=cfg.lr, weight_decay=0.0)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, cfg.max_steps)
@@ -81,7 +89,7 @@ def train_flow(cfg: FlowConfig) -> Path:
     run_loss = 0.0
     for step in range(1, cfg.max_steps + 1):
         idx = torch.randint(0, n, (cfg.batch_size,), generator=g)
-        loss = flow_matching_loss(net, z_all[idx], None if y_all is None else y_all[idx], cfg.p_uncond, g)
+        loss = loss_fn(net, z_all[idx], None if y_all is None else y_all[idx], cfg.p_uncond, g)
         if not torch.isfinite(loss):
             raise FloatingPointError(f"non-finite flow loss at step {step}")
         opt.zero_grad(set_to_none=True)
@@ -107,6 +115,8 @@ def train_flow(cfg: FlowConfig) -> Path:
 
 def load_flow(path, ema: bool = True) -> tuple[VelocityNet, dict]:
     ck = torch.load(path, map_location="cpu", weights_only=True)
+    if ck["config"].get("kind", "velocity") != "velocity":
+        raise ValueError("this file holds an energy, not a velocity net")
     net = VelocityNet(ck["latent_dim"], ck["cond_dim"], ck["config"]["hidden"], ck["config"]["depth"])
     net.load_state_dict(ck["velocity"] if ema else ck["velocity_raw"])
     for p in net.parameters():

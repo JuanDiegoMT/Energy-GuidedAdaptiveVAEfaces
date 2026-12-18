@@ -36,6 +36,7 @@ diffusion (≈ 3–7): one small latent vector cannot store fine detail. This is
 | … + latent flow-matching prior, w = 1 | 89.9 ± 0.9 |
 | … + latent flow-matching prior + CFG, w = 3 | 88.5 ± 0.1 |
 | … + decoder fine-tune (pixel loss) | **84.9 ± 0.9** |
+| … multi-scale EBM instead of the flow, + decoder fine-tune | **84.4 ± 0.8** |
 | … + decoder fine-tune with VGG16 perceptual loss (1 seed) | 91.1 |
 
 ## What the state of the art does that we do not, and what is CPU-feasible

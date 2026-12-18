@@ -3,7 +3,7 @@
 Updated: 2026-12-18.
 
 ## Milestone
-**Requested work finished.** Stages 0–6, seed replication, SOTA comparison, flow prior and perceptual-loss test are done.
+**Requested work finished.** Stages 0–6, seed replication, SOTA comparison, flow prior, perceptual-loss test and multi-scale EBM are done.
 Read `docs/RESULTS.md` first (best model, table, limits, how to reproduce).
 Details: `docs/evidence/stage1_2_real.md`, `docs/evidence/stage3_6.md`, `docs/sota_comparison.md`. Lessons: `docs/lecciones/`.
 
@@ -18,11 +18,12 @@ CelebA labels/identities (HF mirror), identity-disjoint split 24,184 / 2,955 / 2
 removed. Decision: `docs/decisions/0003-data-source-and-dedupe.md`.
 
 ## Verified commands
-- `.venv/bin/python -m pytest -q` → 79 passed, ≈ 15 s.
+- `.venv/bin/python -m pytest -q` → 84 passed, ≈ 18 s.
 - Train: `python -m facevae.cli train --config configs/<beta1|beta2|beta4|cvae|cvae_routed|cvae_wide|cvae_dropout>.yaml`
   (3,000 steps ≈ 10–12 min alone on this CPU).
 - EBM: `train-ebm --config configs/ebm.yaml --set cvae_checkpoint=<cvae run>/checkpoint.pt` (≈ 3 min, 2 threads).
 - Classifier: `train-classifier --manifest data/celebahq64/manifest.csv --out artifacts/classifier --steps 1200` (≈ 17 min).
+- Multi-scale EBM: `train-ms-ebm --config configs/ms_ebm.yaml --set cvae_checkpoint=…` (≈ 11 min); `scripts/run_ms_ebm.sh`.
 - Flow prior: `train-flow --config configs/flow.yaml --set cvae_checkpoint=…` (≈ 6–8 min). Decoder fine-tune: `scripts/run_decft.sh`.
 - Eval: `scripts/run_eval_val_ebm.sh` (val, EBM steps), `scripts/run_eval_test.sh` (test, all 8 models),
   `scripts/ablation_table.py`, `uncertainty`, `scm-demo`, `traverse`, `ebm-sample`.
@@ -31,7 +32,9 @@ removed. Decision: `docs/decisions/0003-data-source-and-dedupe.md`.
 
 ## Key results (test, FID with 2,000 samples, 3 seeds)
 CVAE 3,000 steps 326.7 → oversampled 6,000 steps 233.9 → + EBM 146.6 → flow prior + CFG instead of EBM 88.5 →
-**+ decoder fine-tune with pixel loss 84.9 ± 0.9 (best)**: joint acc 0.83, glasses flip 0.84. Real-vs-real floor: 10.6.
++ decoder fine-tune 84.9 ± 0.9. **Multi-scale EBM instead of the flow: 84.4 ± 0.8 (best, tied with the flow)**,
+joint acc 0.81, glasses flip 0.84. Old EBM with the same decoder: 144.5 ± 4.0. Real-vs-real floor: 10.6.
+Latents of real faces with this decoder: 82.5, so the decoder is the limit now, not the prior.
 Negative results: adaptive routing, σ = 0.05, y at every layer, VGG16 perceptual loss (sharper, FID 91.1, 1 seed).
 
 ## Limits

@@ -1,0 +1,99 @@
+"""Noise-conditioned latent EBM (multi-scale correction of N(0, I)).
+
+Noising: z = a z1 + s eps, a = cos(theta), s = sin(theta), z1 ~ q(z | x, y), eps ~ N(0, I).
+Energy of the noised marginal:  U(z, theta, y) = 0.5 ||z||^2 + (a / s) e(z, theta, y)
+  * theta = pi/2 (pure noise): the correction vanishes, so U is exactly the base N(0, I);
+  * theta -> 0: U approaches the energy of the clean latents (smoothed by s = sin(THETA_MIN)).
+Denoising score matching: grad U = E[eps | z] / s. With v = a eps - s z1 this is the same as grad_z e = E[v | z],
+so training is the regression || grad_z e - v ||^2 (no Langevin chains, no negatives).
+Sampling: start at N(0, I); for each level, rotate z with grad e (deterministic step), then optional MALA steps on
+U at the new level. The accept test needs energy VALUES, so a plain velocity field cannot do it.
+Guidance: e_w = e(null) + w (e(y) - e(null)); it is a true energy for every w.
+"""
+from __future__ import annotations
+
+import math
+
+import torch
+from torch import nn
+
+from facevae.models.flow import VelocityNet
+
+THETA_MIN = 0.02
+
+
+class MultiscaleEnergy(nn.Module):
+    """e(z, theta, y) = <z, f(z, theta, y)>, f = MLP with the same size as the flow's velocity net. Returns [B]."""
+
+    def __init__(self, latent_dim: int, cond_dim: int = 0, hidden: int = 512, depth: int = 4):
+        super().__init__()
+        self.cond_dim = cond_dim
+        self.f = VelocityNet(latent_dim, cond_dim, hidden, depth)
+
+    def forward(self, z, theta, y=None, keep=None):
+        return (z * self.f(z, theta * 2 / math.pi, y, keep)).sum(1)
+
+
+def denoising_loss(net, z1, y, p_uncond: float = 0.1, generator=None):
+    b = z1.shape[0]
+    eps = torch.randn(z1.shape, generator=generator)
+    theta = THETA_MIN + (math.pi / 2 - THETA_MIN) * torch.rand(b, generator=generator)
+    a, s = theta.cos()[:, None], theta.sin()[:, None]
+    z = (a * z1 + s * eps).requires_grad_(True)
+    keep = (torch.rand(b, generator=generator) >= p_uncond).float() if y is not None else None
+    grad = torch.autograd.grad(net(z, theta, y, keep).sum(), z, create_graph=True)[0]
+    return (grad - (a * eps - s * z1)).pow(2).sum(1).mean()
+
+
+def potential(net, z, y, theta: torch.Tensor, guidance: float = 1.0):
+    """(U [B], v = grad_z e_w [B,D]) at one noise level. theta is a scalar tensor."""
+    with torch.enable_grad():
+        z = z if z.requires_grad else z.detach().requires_grad_(True)
+        th = theta.expand(z.shape[0])
+        e = net(z, th, y)
+        if y is not None and guidance != 1.0:
+            e_null = net(z, th, y, torch.zeros(z.shape[0]))
+            e = e_null + guidance * (e - e_null)
+        v = torch.autograd.grad(e.sum(), z, retain_graph=True)[0]
+        return 0.5 * z.pow(2).sum(1) + theta.cos() / theta.sin() * e, v
+
+
+def mala(net, z, y, theta, steps: int, step_scale: float, guidance: float, generator):
+    """Metropolis-adjusted Langevin on U(., theta, y); step size h = step_scale * sin(theta)^2.
+    Returns (z, mean acceptance)."""
+    h, ratio = step_scale * float(theta.sin()) ** 2, theta.cos() / theta.sin()
+
+    def both(x):
+        u, v = potential(net, x, y, theta, guidance)
+        return u.detach(), x + ratio * v
+
+    u, g = both(z)
+    acc = 0.0
+    for _ in range(steps):
+        prop = z - 0.5 * h * g + math.sqrt(h) * torch.randn(z.shape, generator=generator)
+        up, gp = both(prop)
+        fwd = (prop - z + 0.5 * h * g).pow(2).sum(1)
+        bwd = (z - prop + 0.5 * h * gp).pow(2).sum(1)
+        ok = torch.rand(z.shape[0], generator=generator).log() < u - up + (fwd - bwd) / (2 * h)
+        z, u, g = torch.where(ok[:, None], prop, z), torch.where(ok, up, u), torch.where(ok[:, None], gp, g)
+        acc += ok.float().mean().item() / steps
+    return z, acc
+
+
+def sample_multiscale(net, z0, y=None, steps: int = 100, guidance: float = 1.0, mcmc: int = 0,
+                      step_scale: float = 0.2, seed: int = 0):
+    """z0 ~ N(0, I) -> prior sample. Chunks of 1000 bound RAM. Returns (z, {"accept": mean MALA acceptance})."""
+    g = torch.Generator().manual_seed(seed)
+    grid = torch.linspace(math.pi / 2, THETA_MIN, steps + 1)
+    out, accs = [], []
+    for i in range(0, len(z0), 1000):
+        z, yy = z0[i:i + 1000].clone(), None if y is None else y[i:i + 1000]
+        for k in range(steps):
+            _, v = potential(net, z, yy, grid[k], guidance)
+            d = grid[k] - grid[k + 1]
+            z = d.cos() * z - d.sin() * v
+            if mcmc:
+                z, acc = mala(net, z, yy, grid[k + 1], mcmc, step_scale, guidance, g)
+                accs.append(acc)
+        out.append(z.detach())
+    return torch.cat(out), {"accept": sum(accs) / len(accs) if accs else None}

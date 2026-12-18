@@ -227,3 +227,49 @@ Test: p = 0, 3 seeds: **84.9 ± 0.9**, better than 88.5 on every seed. p = 10,00
   texture. Likely cause: the decoder invents texture from its stride-2 layers. The random shift did not remove it.
 - Not tested: a full retrain with this loss, resize-convolution decoder, adversarial loss, larger spatial latent.
 Summary: `artifacts/eval/decft_summary.json`.
+
+## Multi-scale latent EBM (2026-12-18)
+Goal: close the gap between the latent EBM and the flow prior and keep an energy.
+Tests first: `tests/test_stage10_multiscale_ebm.py` RED (5 failed, missing modules) → GREEN; suite 84 passed.
+Code: `src/facevae/models/multiscale_energy.py` (read its header first), `training/multiscale_ebm.py`, `configs/ms_ebm.yaml`,
+CLI `train-ms-ebm`, `evaluate --ms-ebm --guidance --mcmc --mcmc-scale`, `scripts/run_ms_ebm.sh`.
+
+| | old EBM | multi-scale EBM |
+|---|---|---|
+| energy | ½‖z‖² + E(z, y) | ½‖z‖² + (a/s)·e(z, θ, y), noise level θ |
+| training | positives vs 30-step Langevin negatives | denoising score matching: ‖∇e − v‖², no chains |
+| sampling | 300 Langevin steps at one level | 100 deterministic steps from noise to data; optional MALA |
+| guidance | no | yes; the guided energy is still a scalar energy |
+
+This is an energy-parametrised diffusion model in the latent space. The idea is known in the literature; only the
+combination with this CVAE is ours. Same latents, network size, steps and optimizer as the flow (≈ 11 min vs 6–8 min).
+
+Val, seed 0, fine-tuned decoder (flow: 83.9; latents of real val faces: 80.4):
+| w | MALA steps per level | step scale | acceptance | FID ↓ | joint acc |
+|---|---|---|---|---|---|
+| 1 | 0 | — | — | 84.8 | 0.69 |
+| 1 | 5 | 0.6 | 0.77 | 81.3 | 0.71 |
+| **3 (selected)** | **0** | — | — | **83.3** | 0.82 |
+| 3 | 2 | 0.2 | 0.95 | 82.5 | 0.82 |
+| 3 | 2 | 1.0 | 0.50 | 90.5 | 0.81 |
+| 3 | 5 | 0.6 | 0.73 | 119.5 | 0.71 |
+
+Selection: w = 3 without MALA. The small MALA setting was 0.8 FID better, but that is inside seed noise, it costs 3.5×
+more time and it changes other labels more. It was tested as a declared second option.
+
+Test, 3 seeds, same decoder per seed:
+| prior | FID ↓ | joint acc ↑ | glasses flip ↑ | glasses unintended ↓ | s / image |
+|---|---|---|---|---|---|
+| old EBM | 144.5 ± 4.0 (146.2, 140.0, 147.3) | 0.44 ± 0.01 | 0.14 | 0.08 | 0.002 |
+| **multi-scale EBM, w = 3** | **84.4 ± 0.8** (85.3, 84.1, 83.7) | 0.81 ± 0.01 | 0.84 | 0.26 ± 0.05 | 0.004 |
+| + 2 MALA steps, scale 0.2 | 84.4 ± 1.6 | 0.82 ± 0.01 | 0.80 | 0.34 ± 0.04 | 0.014 |
+| flow, w = 3 | 84.9 ± 0.9 (85.6, 83.9, 85.1) | 0.83 ± 0.01 | 0.84 | 0.30 ± 0.05 | 0.003 |
+| latents of real test faces | 82.5 ± 1.6 (83.8, 80.8, 82.9) | — | — | — | — |
+
+- −60 FID against the old EBM on average, and better on every seed. Tie with the flow: the sign of the difference changes between seeds.
+- MALA helps without guidance (84.8 → 81.3) and hurts with w = 3 when it mixes more. A possible reason: the guided
+  energies of the different noise levels do not belong to one common clean distribution, so a chain that reaches
+  equilibrium leaves the data region. This is a hypothesis; one seed only.
+- Memorization (seed 0): median nearest-train distance 6.18 vs 5.95 for real test faces. No copying found.
+- The reference "latents of real test faces" uses the same images as the FID reference, so it is a little optimistic.
+Summary: `artifacts/eval/ms_ebm_summary.json`, `artifacts/eval/decoder_ceiling_test.jsonl`.

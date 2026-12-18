@@ -1,4 +1,4 @@
-"""Does the flow prior copy training latents? Compare nearest-train-neighbour distances (latent space):
+"""Does the flow (or multi-scale EBM) prior copy training latents? Compare nearest-train-neighbour distances (latent space):
 flow samples vs test posterior samples (real unseen faces). Ratio near 1 = no copying; << 1 = memorization.
 Usage: python scripts/flow_memorization.py <cvae checkpoint> <latent_cache.pt> <flow.pt> [guidance]"""
 import json
@@ -10,8 +10,10 @@ from torch.utils.data import Subset
 from facevae.cli import _load_model
 from facevae.data.dataset import FaceDataset
 from facevae.models.flow import sample_flow
+from facevae.models.multiscale_energy import sample_multiscale
 from facevae.training.ebm import cache_posterior
 from facevae.training.flow import load_flow
+from facevae.training.multiscale_ebm import load_multiscale
 
 torch.set_num_threads(1)
 ck_path, cache_path, flow_path = sys.argv[1:4]
@@ -21,9 +23,12 @@ train = torch.load(cache_path, weights_only=True)
 data = ck["config"]["data"]
 ds = FaceDataset(data["manifest"], "test", data["attributes"], cache=True)
 test = cache_posterior(model, Subset(ds, range(2000)), 1, 0)
-net, _ = load_flow(flow_path)
 g = torch.Generator().manual_seed(0)
-zf = sample_flow(net, torch.randn(2000, model.latent_dim, generator=g), test["y"], 100, w)
+z0 = torch.randn(2000, model.latent_dim, generator=g)
+if torch.load(flow_path, weights_only=True)["config"].get("kind", "velocity") == "energy":
+    zf, _ = sample_multiscale(load_multiscale(flow_path)[0], z0, test["y"], 100, w)
+else:
+    zf = sample_flow(load_flow(flow_path)[0], z0, test["y"], 100, w)
 
 
 def nn_dist(a, b):
