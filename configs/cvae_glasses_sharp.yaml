@@ -1,0 +1,25 @@
+# Eyeglasses lever B: oversampled glasses x5 AND sharper likelihood sigma 0.05 (recon weight 1/(2 sigma^2) = 200 vs 50). 3000 steps.
+# Same data, architecture, beta = 1, seed and budget as configs/beta1.yaml.
+name: cvae_glasses_sharp
+output_dir: artifacts/runs
+data:
+  manifest: data/celebahq64/manifest.csv
+  attributes: [Smiling, Eyeglasses, Young]
+  batch_size: 64
+  num_workers: 0
+  cache_images: true
+  oversample: {Eyeglasses: 5}
+model:
+  latent_dim: 64
+  channels: [32, 64, 128, 256]
+  conditional: true
+loss:
+  beta: 1.0
+  obs_std: 0.05
+train:
+  max_steps: 3000
+  lr: 0.0005
+  seed: 0
+  device: auto
+  log_every: 50
+  ckpt_every: 1000

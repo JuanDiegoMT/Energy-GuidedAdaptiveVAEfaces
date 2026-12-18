@@ -124,3 +124,33 @@ Diagnostic (`scripts/diag_condition_use.py`, 196 real test faces with glasses, d
 - Oversampling helps a little (reconstruction 11 → 29 %, flip 0.01 → 0.06) at the same FID (303) and MSE.
   Eyeglasses control is still poor. Next levers: longer training, a sharper decoder/likelihood (smaller σ or
   perceptual loss), and the EBM on top of the oversampled CVAE.
+
+## Next step (2026-12-18): Eyeglasses levers and EBM on better decoders
+Script: `scripts/run_next.sh` (+ one queued EBM run). Test split, frozen protocol. No new code (configs only).
+Perceptual loss was not tried: it needs a pretrained network download; σ was the CPU-cheap sharpness lever.
+
+### Eyeglasses levers (all with glasses rows oversampled 5×, seed 0)
+| model | steps | σ | FID ↓ | glasses in recon (y=1) | glasses flip ↑ | Smiling flip ↑ | Eyeglasses bal. acc |
+|---|---|---|---|---|---|---|---|
+| `cvae_glasses` | 3,000 | 0.1 | 302.9 | 29 % | 0.06 | 0.23 | 0.53 |
+| `cvae_glasses_long` (A) | **6,000** | 0.1 | **232.0** | **39 %** | **0.15** | **0.42** | **0.57** |
+| `cvae_glasses_sharp` (B) | 3,000 | **0.05** | 332.9 | 28 % | 0.04 | 0.08 | 0.51 |
+
+- Lever A (2× training) helps everything: FID −71, glasses control 0.06 → 0.15, Smiling 0.23 → 0.42.
+  Caveat: 2× compute, so it is not a matched-budget comparison with the 3,000-step ladder. The 3,000-step
+  models were under-trained.
+- Lever B (σ 0.05) is worse: KL rises (≈ 259 vs ≈ 214 nats), z keeps more information, the decoder uses y
+  less, and prior samples get worse. Sharper likelihood alone does not help here.
+
+### EBM on better decoders (300 ULA steps, same EBM config)
+| decoder | seeds | FID without EBM | FID with EBM | Smiling flip (no EBM → EBM) | glasses flip (no EBM → EBM) | joint acc (no EBM → EBM) |
+|---|---|---|---|---|---|---|
+| CVAE (3,000) | 3 | 326.7 ± 20.7 | 215.0 ± 11.9 | 0.22 → 0.44 | 0.02 → 0.03 | 0.24 → 0.34 |
+| wide control (3,000) | 3 | 294.1 ± 5.5 | **190.7 ± 4.4** (186, 191, 195) | 0.23 → 0.48 | 0.02 → 0.01 | 0.25 → 0.34 |
+| `cvae_glasses_long` (6,000) | 1 | 232.0 | **145.4** | 0.42 → **0.68** | 0.15 → 0.11 | — → 0.41 |
+
+- The EBM gain repeats on every decoder (−104 to −112 FID on 3 seeds; −87 on the long model).
+- Best overall: oversampled, 6,000-step CVAE + EBM: FID 145, Smiling control 0.68, joint acc 0.41
+  (1 seed; seed sd ≈ 5–21 FID).
+- The EBM does not improve glasses control (0.15 → 0.11, 1 seed: may be noise). The aggregated-posterior
+  correction targets typical faces, and glasses stay rare.
