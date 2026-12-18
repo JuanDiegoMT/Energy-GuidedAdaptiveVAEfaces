@@ -20,7 +20,7 @@ from torch.utils.data import DataLoader
 from facevae.data.dataset import FaceDataset
 from facevae.data.manifest import manifest_sha256
 from facevae.evaluation.classifier import attribute_metrics, load_classifier, predict
-from facevae.evaluation.diagnostics import evaluate
+from facevae.evaluation.diagnostics import evaluate, high_frequency_energy
 from facevae.evaluation.fid import fid_from_features, inception_features
 
 
@@ -37,6 +37,13 @@ def generate(model, z0, y, energy=None, steps: int = 0, step_size: float = 0.01,
     with torch.no_grad():
         return torch.cat([model.decode(z0[i:i + 500], None if y is None else y[i:i + 500])
                           for i in range(0, len(z0), 500)])
+
+
+def check_flow_matches(flow_meta: dict, checkpoint, ck: dict) -> None:
+    """The flow must be fitted on this checkpoint, or on the parent that shares its frozen encoder."""
+    from facevae.training.ebm import file_sha256
+    if flow_meta["cvae_sha256"] not in (file_sha256(checkpoint), ck.get("extra", {}).get("latent_parent_sha256")):
+        raise ValueError("flow model belongs to another checkpoint")
 
 
 def real_features(manifest, split, cache_dir) -> np.ndarray:
@@ -84,11 +91,9 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
             raise ValueError("energy model belongs to another checkpoint")
     flow = None
     if flow_path:
-        from facevae.training.ebm import file_sha256
         from facevae.training.flow import load_flow
         net, meta = load_flow(flow_path, flow_ema)
-        if meta["cvae_sha256"] != file_sha256(checkpoint):
-            raise ValueError("flow model belongs to another checkpoint")
+        check_flow_matches(meta, checkpoint, ck)
         flow = (net, flow_steps, guidance)
     ds = FaceDataset(data["manifest"], split, names, cache=True)
     loader = DataLoader(ds, batch_size=256, shuffle=False)
@@ -111,6 +116,7 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
     res["seconds_per_image"] = (time.time() - t0) / n
     res["fid"] = fid_from_features(inception_features(x), real_features(data["manifest"], split, cache_dir))
     res["fid_reference_n"] = len(ds)
+    res["hf_energy"] = high_frequency_energy(x)
     if model.cond_dim:
         clf, _ = load_classifier(classifier)
         res["attribute_fidelity"] = attribute_metrics(predict(clf, x), y, names)

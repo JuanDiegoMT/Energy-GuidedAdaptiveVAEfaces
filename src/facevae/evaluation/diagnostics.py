@@ -41,3 +41,11 @@ def evaluate(model, loader, beta: float, obs_std: float, device, threshold: floa
         "active_units": int((var > threshold).sum()), "active_threshold": threshold,
         "kl_per_dim": kl_per_dim(mu_all, torch.cat(logvars)).tolist(),
     }
+
+
+def high_frequency_energy(x: torch.Tensor) -> float:
+    """Mean squared 4-neighbour Laplacian of the grey image. Sharpness proxy that needs no pretrained net.
+    Noise and artefacts raise it too, so compare with real images; higher is not always better."""
+    g = x.mean(1)
+    lap = 4 * g[:, 1:-1, 1:-1] - g[:, :-2, 1:-1] - g[:, 2:, 1:-1] - g[:, 1:-1, :-2] - g[:, 1:-1, 2:]
+    return lap.pow(2).mean().item()

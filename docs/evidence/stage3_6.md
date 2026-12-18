@@ -203,3 +203,27 @@ Summary file: `artifacts/eval/flow_vs_ebm_summary.json`. Script: `scripts/run_fl
   1 % quantile of test faces. The flow does not copy training latents.
 - Caveat: attribute numbers come from our own classifier. CFG can push images toward what that classifier
   likes. Visual checks are still needed.
+
+## Decoder fine-tune and VGG16 perceptual loss (2026-12-18)
+Tests first: `tests/test_stage9_perceptual.py` RED (missing modules; later missing `joint_shift`) → GREEN; suite 79 passed.
+Code: `src/facevae/perceptual.py`, `src/facevae/training/decoder_finetune.py`, CLI `finetune-decoder`, `scripts/run_decft.sh`.
+Download: torchvision VGG16 (528 MB, sha256 `397923af…`), approved by the owner.
+Method: encoder frozen; decoder trained with pixel NLL + p × distance on relu1_2, relu2_2, relu3_3. p = 0 is the
+control with the same steps. Deviation from the request: decoder fine-tune instead of a full retrain, because VGG adds
+≈ 1–2.4 s per step, and a frozen encoder isolates the effect of the loss.
+
+Val, seed 0, flow prior w = 3 (before fine-tune: FID 86.2). HF = Laplacian energy; real val faces 0.0277.
+| steps | p | FID ↓ | HF | recon MSE | joint acc |
+|---|---|---|---|---|---|
+| 600 | 0 | 84.5 | 0.0028 | 0.00824 | 0.81 |
+| 600 | 3,000 | 85.4 | 0.0035 | 0.00826 | 0.83 |
+| 600 | 10,000 | 89.4 | 0.0044 | 0.00832 | 0.82 |
+| 600 | 30,000 | 91.4 | 0.0051 | 0.00845 | 0.84 |
+| 2,000 | **0 (selected)** | **83.9** | 0.0029 | 0.00825 | 0.83 |
+| 2,000 | 10,000 + random shift, 32 images/step | 89.1 | 0.0046 | 0.00831 | 0.86 |
+
+Test: p = 0, 3 seeds: **84.9 ± 0.9**, better than 88.5 on every seed. p = 10,000, seed 0: 91.1 (control 85.6), joint acc 0.86.
+- Negative result for FID: more perceptual weight gives sharper edges and worse FID. The grids show a fine grid
+  texture. Likely cause: the decoder invents texture from its stride-2 layers. The random shift did not remove it.
+- Not tested: a full retrain with this loss, resize-convolution decoder, adversarial loss, larger spatial latent.
+Summary: `artifacts/eval/decft_summary.json`.

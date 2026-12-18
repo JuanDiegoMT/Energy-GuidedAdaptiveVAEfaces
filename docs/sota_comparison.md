@@ -1,29 +1,31 @@
 # State of the art in face generation vs this project (2026-12-18)
 
 ## Read this first: the numbers are not directly comparable
-- **Our FID:** 2,000 generated images vs the CelebAMask-HQ **test** split (2,853 real images), 64×64,
-  pytorch-fid InceptionV3. FID from 2,000 samples is biased **upward** by a large amount compared with the
-  usual 50,000-sample FID. Real-vs-real FID at this sample size is not 0.
-- **Published FID:** usually 50,000 samples vs the **training** set (CelebA 64×64, about 200k images), or
-  CelebA-HQ at 256×256.
-- **Budget:** our models train for minutes on a 4-core laptop CPU (6,000 steps, ≈ 1 M parameters).
-  Published models train for days on many GPUs with 10–1,000× more parameters.
-- So the table below shows **the order of magnitude of the gap**, not a ranking.
+- **Our FID:** 2,000 generated images vs the CelebAMask-HQ **test** split (2,853 real images), 64×64.
+  A small sample biases FID **upward**. Floor of this protocol: 2,000 real val faces vs the test split give
+  **10.6** (different people, same data source). A perfect generator would score near that, not 0.
+- **Published FID:** usually 50,000 samples vs the training set, on CelebA 64×64 (≈ 200k images) or
+  CelebA-HQ at 256×256. Crops and resizing also differ.
+- **Budget:** our generator has 1.0 M decoder + 0.6 M flow parameters and trains in about 30 min on a laptop CPU.
+  LDM-4 on CelebA-HQ has 274 M parameters and uses GPUs.
+- So the table shows **the order of magnitude of the gap**, not a ranking.
 
-## Published results (cited)
-| family | model | data / resolution | FID ↓ | source |
+## Published results (each value read in the table of the cited paper, 2026-12-18)
+| family | model | data / resolution | FID ↓ | read in |
 |---|---|---|---|---|
-| Plain VAE | VAE (as baseline in LEBM paper) | CelebA 64 | 65.75 | [Pang et al. 2020, LEBM](https://arxiv.org/pdf/2006.08205) |
-| Latent EBM prior | LEBM (EBM prior on a generator latent) | CelebA 64 | 37.87 | [Pang et al. 2020](https://arxiv.org/pdf/2006.08205) |
-| Hierarchical VAE | NVAE (as baseline in EVaLP) | CelebA 64 | 15.69 | [EVaLP 2025](https://arxiv.org/pdf/2510.00260) |
-| Hierarchical VAE + EBM prior | NCP-VAE (1 level) / EVaLP | CelebA 64 | 15.0 / 13.71 | [EVaLP 2025](https://arxiv.org/pdf/2510.00260) |
-| VAE + EBM in pixel space | VAEBM | CelebA-HQ 256 | (NVAE 45.11 baseline) | [Xiao et al. 2020](https://arxiv.org/pdf/2010.00654) |
-| Diffusion (pixel) | DDIM, 100 / 1,000 steps | CelebA 64 | ≈ 6.5 / ≈ 3.5 | [DDIM](https://arxiv.org/pdf/2010.02502), values as cited in [PNDM](https://arxiv.org/pdf/2202.09778) |
-| Latent score model | LSGM (diffusion in a VAE latent) | CelebA-HQ 256 | 7.22 | [Vahdat et al. 2021](https://arxiv.org/abs/2106.05931) |
-| Latent diffusion | LDM-4, 200 DDIM steps | CelebA-HQ 256 | 5.11 | [Rombach et al. 2022](https://arxiv.org/abs/2112.10752) |
-| Flow matching | flow matching on CelebA 64 (ablations) | CelebA 64 | single digits | [Weighting/parameterization study 2026](https://arxiv.org/pdf/2603.06454), [Flow matching in latent space](https://arxiv.org/pdf/2307.08698) |
+| VAE, one latent vector | VAE | CelebA 64 | 48.73 (65.75 in LEBM paper) | [EVaLP](https://arxiv.org/pdf/2510.00260) Table 2, [LEBM](https://arxiv.org/pdf/2006.08205) |
+| same + learned prior | NCP-VAE / **latent flow** / EVaLP | CelebA 64 | 41.30 / **39.90** / 38.96 | EVaLP Table 2 |
+| same + latent EBM | LEBM (MCMC) | CelebA 64 | 37.87 | LEBM; EVaLP |
+| Hierarchical VAE | NVAE | CelebA 64 | 15.69 | EVaLP |
+| same + learned prior | EVaLP / NCP-VAE (all groups) | CelebA 64 | 13.71 / 5.25 | EVaLP |
+| VAE + pixel EBM | VAEBM | CelebA 64 / HQ 256 | 5.31 / 20.38 | [VAEBM](https://arxiv.org/pdf/2010.00654) |
+| Pixel diffusion | DDIM, 100 / 1,000 steps | CelebA 64 | 6.53 / 3.51 | [PNDM](https://arxiv.org/pdf/2202.09778) |
+| Latent score model | LSGM | CelebA-HQ 256 | 7.22 | [LDM](https://arxiv.org/pdf/2112.10752) Table 1 |
+| Latent diffusion | LDM-4, 500 steps | CelebA-HQ 256 | 5.11 | LDM Table 1 |
+| Latent flow matching | LFM (DiT-L/2) | CelebA-HQ 256 | 5.26 | [LFM](https://arxiv.org/pdf/2307.08698) Table 1 |
 
-Values marked "as cited" come from a later paper's table. Check the original table before you quote them.
+The closest family to ours is "one latent vector + learned prior" (≈ 38–41). These models are also far from
+diffusion (≈ 3–7): one small latent vector cannot store fine detail. This is not an exhaustive survey.
 
 ## Our models (test split, 2,000 samples, 3 seeds unless stated)
 | model | FID ↓ |
@@ -32,7 +34,9 @@ Values marked "as cited" come from a later paper's table. Check the original tab
 | CVAE, glasses oversampled, 6,000 steps | 233.9 ± 2.3 |
 | … + latent EBM prior (300 Langevin steps) | 146.6 ± 1.4 |
 | … + latent flow-matching prior, w = 1 | 89.9 ± 0.9 |
-| … + latent flow-matching prior + CFG, w = 3 | **88.5 ± 0.1** |
+| … + latent flow-matching prior + CFG, w = 3 | 88.5 ± 0.1 |
+| … + decoder fine-tune (pixel loss) | **84.9 ± 0.9** |
+| … + decoder fine-tune with VGG16 perceptual loss (1 seed) | 91.1 |
 
 ## What the state of the art does that we do not, and what is CPU-feasible
 | SOTA idea | where | CPU-feasible here? | action |
@@ -41,7 +45,9 @@ Values marked "as cited" come from a later paper's table. Check the original tab
 | Classifier-free guidance for conditional control | LDM, modern diffusion | **yes**: one extra forward pass | **done**: y dropped with p = 0.1; guided velocity |
 | EMA of weights for sampling | DDPM, LDM, StyleGAN | **yes** | **done** (decay 0.999) |
 | Deterministic ODE sampler with few steps | DDIM, flow matching | yes | done: Euler, 100 steps |
-| Perceptual / adversarial decoder loss (sharper images) | LDM autoencoder, VQGAN | partly: needs a pretrained net download or a GAN | not done |
+| Perceptual decoder loss | LDM autoencoder, VQGAN | yes, slow (VGG16) | **done**: sharper, but worse FID (grid texture) |
+| Adversarial decoder loss | LDM autoencoder, VQGAN | partly | not done |
+| Spatial latent instead of one vector | LDM, LSGM | partly | not done |
 | Hierarchical latents (many latent groups) | NVAE | no: too slow on CPU | not done |
 | Pixel-space diffusion U-Net | DDPM, DDIM | no: days of GPU | not done |
 | Much longer training, more parameters | all | no | not done |

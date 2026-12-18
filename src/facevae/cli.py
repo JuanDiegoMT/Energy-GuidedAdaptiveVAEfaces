@@ -146,6 +146,12 @@ def _train_flow(a):
     return 0
 
 
+def _finetune_decoder(a):
+    from facevae.training.decoder_finetune import FinetuneConfig, finetune_decoder
+    print(f"run dir: {finetune_decoder(FinetuneConfig(a.checkpoint, a.steps, a.name, perceptual_weight=a.weight, seed=a.seed))}")
+    return 0
+
+
 def _train_ebm(a):
     from facevae.training.ebm import load_ebm_config, train_ebm
     print(f"run dir: {train_ebm(load_ebm_config(a.config, parse_set(a.set)))}")
@@ -330,6 +336,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--config", required=True)
     s.add_argument("--set", action="append", default=[])
     s.set_defaults(fn=_train_flow)
+    s = sub.add_parser("finetune-decoder", help="decoder-only fine-tune: pixel NLL + VGG16 perceptual loss")
+    s.add_argument("checkpoint")
+    s.add_argument("--steps", type=int, required=True)
+    s.add_argument("--weight", type=float, required=True, help="perceptual weight (0 = pixel-only control)")
+    s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--name", default="decft")
+    s.set_defaults(fn=_finetune_decoder)
     s = sub.add_parser("ebm-sample", help="matched no-guidance vs Langevin-guided samples")
     s.add_argument("checkpoint")
     s.add_argument("energy")
