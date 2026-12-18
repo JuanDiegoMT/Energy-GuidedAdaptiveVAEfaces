@@ -39,7 +39,9 @@ capacity-matched wide decoder 294 ± 6 (best non-EBM). Routing stays a negative 
 Oversampling glasses 5×: reconstruction 29 %, flip 0.01 → 0.06 (1 seed). Still poor.
 **Next step (1 seed unless stated):** oversampled CVAE with 6,000 steps: FID 232, glasses flip 0.15, Smiling 0.42.
 σ = 0.05 is worse (FID 333). EBM on the wide decoder (3 seeds): 294 ± 6 → 191 ± 4.
-**Best model: oversampled 6,000-step CVAE + EBM: FID 145, Smiling flip 0.68, joint acc 0.41** (`ebm_glasses_long_s0`).
+**Best model (3 seeds): oversampled 6,000-step CVAE + EBM: FID 146.6 ± 1.4, Smiling flip 0.66 ± 0.05, joint acc 0.41 ± 0.01.**
+Without EBM: FID 233.9 ± 2.3. EBM lowers glasses flip on every seed (0.17 → 0.12).
+Wide decoder, same recipe (1 seed): FID 230 → 143 with EBM, joint acc 0.43.
 
 ## Limits
 - Three seeds only for CVAE and CVAE + EBM; one seed for the rest. Seed sd ≈ 21 FID, so single-seed gaps < ~40 FID are noise.
@@ -53,6 +55,6 @@ Oversampling glasses 5×: reconstruction 29 %, flip 0.01 → 0.06 (1 seed). Stil
 - `FACEVAE_THREADS=<n>` when two jobs share the CPU.
 
 ## Next tasks (need a decision on budget)
-1. More seeds and longer training (6,000+ steps) for the best model; wide decoder + oversampling + 6,000 steps.
+1. Compare with the state of the art and try CPU-feasible improvements (see `docs/sota_comparison.md`).
 2. Glasses: perceptual loss (needs a pretrained net download) or a higher-resolution decoder.
 3. EBM with longer training chains or a replay buffer.

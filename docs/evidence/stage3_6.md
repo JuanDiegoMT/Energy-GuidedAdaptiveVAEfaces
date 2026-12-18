@@ -154,3 +154,19 @@ Perceptual loss was not tried: it needs a pretrained network download; σ was th
   (1 seed; seed sd ≈ 5–21 FID).
 - The EBM does not improve glasses control (0.15 → 0.11, 1 seed: may be noise). The aggregated-posterior
   correction targets typical faces, and glasses stay rare.
+
+## Best model: 3 seeds, and wide decoder with the same recipe (2026-12-18)
+Script: `scripts/run_best.sh`. Recipe: CVAE, glasses rows oversampled 5×, 6,000 steps. Test split, frozen protocol.
+Summary file: `artifacts/eval/glasses_long_seeds_summary.json`.
+
+| model | seeds | FID ↓ | Smiling flip ↑ | glasses flip ↑ | Young flip ↑ | joint acc ↑ | glasses bal. acc | glasses in recon (y=1) |
+|---|---|---|---|---|---|---|---|---|
+| `cvae_glasses_long` | 3 | 233.9 ± 2.3 (232.0, 236.5, 233.3) | 0.45 ± 0.02 | 0.17 ± 0.02 | 0.11 ± 0.02 | 0.29 ± 0.02 | 0.58 ± 0.02 | 42 % (39, 45, 43) |
+| `cvae_glasses_long` + EBM | 3 | **146.6 ± 1.4** (145.4, 146.2, 148.1) | **0.66 ± 0.05** | 0.12 ± 0.01 | 0.16 ± 0.01 | **0.41 ± 0.01** | 0.56 ± 0.01 | — |
+| `cvae_best` (wide ×1.15) | 1 | 229.8 | 0.39 | 0.19 | 0.12 | 0.33 | 0.60 | 45 % |
+| `cvae_best` + EBM | 1 | **142.6** | 0.60 | 0.12 | 0.19 | **0.43** | 0.59 | — |
+
+- The FID 145 result holds: 3 seeds give 146.6 ± 1.4. The paired EBM gain is −87 ± 2 FID on every seed.
+- Seed spread is much smaller at 6,000 steps (sd 2.3) than at 3,000 steps (sd 21).
+- The EBM again lowers glasses control (0.17 → 0.12 on all 3 seeds). This is now a consistent effect, not noise.
+- The wide decoder with the same recipe is about 4 FID better (1 seed). This gap is inside 2 sd, so it is not proven.
