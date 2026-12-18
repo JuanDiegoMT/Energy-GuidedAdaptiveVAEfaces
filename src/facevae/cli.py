@@ -140,6 +140,12 @@ def _traverse(a):
     return 0
 
 
+def _train_flow(a):
+    from facevae.training.flow import load_flow_config, train_flow
+    print(f"run dir: {train_flow(load_flow_config(a.config, parse_set(a.set)))}")
+    return 0
+
+
 def _train_ebm(a):
     from facevae.training.ebm import load_ebm_config, train_ebm
     print(f"run dir: {train_ebm(load_ebm_config(a.config, parse_set(a.set)))}")
@@ -186,7 +192,8 @@ def _train_clf(a):
 
 def _evaluate(a):
     from facevae.evaluation.protocol import run_evaluation
-    r = run_evaluation(a.checkpoint, a.classifier, a.split, a.n, a.seed, a.energy, a.langevin_steps, a.step_size)
+    r = run_evaluation(a.checkpoint, a.classifier, a.split, a.n, a.seed, a.energy, a.langevin_steps, a.step_size,
+                       flow_path=a.flow, flow_steps=a.flow_steps, guidance=a.guidance, flow_ema=not a.no_ema)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(r, indent=2))
     print(json.dumps({k: r[k] for k in ("fid", "recon", "seconds_per_image")}))
@@ -319,6 +326,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--config", required=True)
     s.add_argument("--set", action="append", default=[])
     s.set_defaults(fn=_train_ebm)
+    s = sub.add_parser("train-flow", help="latent flow-matching prior (CFG + EMA) on a frozen CVAE")
+    s.add_argument("--config", required=True)
+    s.add_argument("--set", action="append", default=[])
+    s.set_defaults(fn=_train_flow)
     s = sub.add_parser("ebm-sample", help="matched no-guidance vs Langevin-guided samples")
     s.add_argument("checkpoint")
     s.add_argument("energy")
@@ -342,6 +353,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--energy", default=None)
     s.add_argument("--langevin-steps", type=int, default=0)
     s.add_argument("--step-size", type=float, default=0.01)
+    s.add_argument("--flow", default=None, help="flow.pt from train-flow (latent flow-matching prior)")
+    s.add_argument("--flow-steps", type=int, default=100)
+    s.add_argument("--guidance", type=float, default=1.0, help="classifier-free guidance weight (1 = none)")
+    s.add_argument("--no-ema", action="store_true", help="use raw flow weights, not EMA")
     s.add_argument("--split", default="val", choices=["val", "test"])
     s.add_argument("--n", type=int, default=2000)
     s.add_argument("--seed", type=int, default=0)

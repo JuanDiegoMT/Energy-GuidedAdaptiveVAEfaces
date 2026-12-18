@@ -42,6 +42,9 @@ Oversampling glasses 5×: reconstruction 29 %, flip 0.01 → 0.06 (1 seed). Stil
 **Best model (3 seeds): oversampled 6,000-step CVAE + EBM: FID 146.6 ± 1.4, Smiling flip 0.66 ± 0.05, joint acc 0.41 ± 0.01.**
 Without EBM: FID 233.9 ± 2.3. EBM lowers glasses flip on every seed (0.17 → 0.12).
 Wide decoder, same recipe (1 seed): FID 230 → 143 with EBM, joint acc 0.43.
+**New best (3 seeds): same decoder + latent flow-matching prior + CFG (w = 3): FID 88.5 ± 0.1, joint acc 0.79,
+glasses flip 0.85** (EBM: 146.6, 0.41, 0.12). Inspired by LSGM / LDM; see `docs/sota_comparison.md`.
+Cost: when glasses switch, other attributes change more (0.29). No memorization found.
 
 ## Limits
 - Three seeds only for CVAE and CVAE + EBM; one seed for the rest. Seed sd ≈ 21 FID, so single-seed gaps < ~40 FID are noise.
@@ -55,6 +58,7 @@ Wide decoder, same recipe (1 seed): FID 230 → 143 with EBM, joint acc 0.43.
 - `FACEVAE_THREADS=<n>` when two jobs share the CPU.
 
 ## Next tasks (need a decision on budget)
-1. Compare with the state of the art and try CPU-feasible improvements (see `docs/sota_comparison.md`).
+1. Sharper decoder (the main SOTA gap now): perceptual or adversarial loss; needs a decision on downloads.
+2. Flow prior on the wide decoder; fewer ODE steps; a lower w to cut unintended changes.
 2. Glasses: perceptual loss (needs a pretrained net download) or a higher-resolution decoder.
 3. EBM with longer training chains or a replay buffer.

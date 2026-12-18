@@ -1,0 +1,114 @@
+"""Train a latent flow-matching prior on a FROZEN CVAE (alternative to the Stage 4 EBM).
+
+Positives come from the same cached posterior as the EBM (latent_cache.pt) when `latent_cache` is set,
+so EBM and flow see identical data. The cache provenance must match the CVAE checkpoint hash.
+"""
+from __future__ import annotations
+
+import dataclasses
+import json
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+import torch
+import yaml
+
+from facevae.models.flow import EMA, VelocityNet, flow_matching_loss
+from facevae.training.ebm import cache_posterior, file_sha256
+
+
+@dataclass
+class FlowConfig:
+    name: str = "flow"
+    output_dir: str = "artifacts/runs"
+    cvae_checkpoint: str = ""
+    latent_cache: str = ""  # optional: <ebm run>/latent_cache.pt
+    hidden: int = 512
+    depth: int = 4
+    max_steps: int = 0
+    batch_size: int = 512
+    lr: float = 1e-3
+    p_uncond: float = 0.1
+    ema_decay: float = 0.999
+    seed: int = 0
+    log_every: int = 500
+    posterior_draws: int = 1
+    train_limit: int | None = None
+
+
+def load_flow_config(path, overrides: dict | None = None) -> FlowConfig:
+    raw = yaml.safe_load(Path(path).read_text()) if path else {}
+    raw = {**(raw or {}), **(overrides or {})}
+    unknown = set(raw) - {f.name for f in dataclasses.fields(FlowConfig)}
+    if unknown:
+        raise ValueError(f"unknown flow config keys: {sorted(unknown)}")
+    cfg = FlowConfig(**raw)
+    if cfg.max_steps <= 0 or not cfg.cvae_checkpoint:
+        raise ValueError("flow needs max_steps > 0 and cvae_checkpoint")
+    return cfg
+
+
+def train_flow(cfg: FlowConfig) -> Path:
+    from facevae.cli import _load_model
+    torch.manual_seed(cfg.seed)
+    model, ck = _load_model(cfg.cvae_checkpoint)
+    ck_sha = file_sha256(cfg.cvae_checkpoint)
+    t0 = time.time()
+    if cfg.latent_cache:
+        cache = torch.load(cfg.latent_cache, map_location="cpu", weights_only=True)
+        if cache["provenance"]["cvae_sha256"] != ck_sha:
+            raise ValueError("latent cache belongs to another checkpoint")
+    else:
+        from facevae.data.dataset import FaceDataset
+        data = ck["config"]["data"]
+        ds = FaceDataset(data["manifest"], "train", data["attributes"], limit=cfg.train_limit,
+                         cache=data.get("cache_images", False))
+        cache = cache_posterior(model, ds, cfg.posterior_draws, cfg.seed)
+    z_all, y_all = cache["z"], (cache["y"] if model.cond_dim else None)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    run = Path(cfg.output_dir) / f"{cfg.name}-{stamp}-{uuid.uuid4().hex[:6]}"
+    run.mkdir(parents=True)
+    net = VelocityNet(model.latent_dim, model.cond_dim, cfg.hidden, cfg.depth)
+    ema = EMA(net, cfg.ema_decay)
+    opt = torch.optim.AdamW(net.parameters(), lr=cfg.lr, weight_decay=0.0)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, cfg.max_steps)
+    g = torch.Generator().manual_seed(cfg.seed + 1)
+    n = z_all.shape[0]
+    log = (run / "metrics.jsonl").open("w")
+    run_loss = 0.0
+    for step in range(1, cfg.max_steps + 1):
+        idx = torch.randint(0, n, (cfg.batch_size,), generator=g)
+        loss = flow_matching_loss(net, z_all[idx], None if y_all is None else y_all[idx], cfg.p_uncond, g)
+        if not torch.isfinite(loss):
+            raise FloatingPointError(f"non-finite flow loss at step {step}")
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        opt.step()
+        sched.step()
+        ema.update(net)
+        run_loss += loss.item() if not loss.requires_grad else float(loss.detach())
+        if step % cfg.log_every == 0 or step == cfg.max_steps:
+            k = step % cfg.log_every or cfg.log_every
+            log.write(json.dumps({"step": step, "loss": run_loss / k, "lr": sched.get_last_lr()[0],
+                                  "seconds": round(time.time() - t0, 1)}) + "\n")
+            log.flush()
+            run_loss = 0.0
+    log.close()
+    prov = {"cvae_checkpoint": str(cfg.cvae_checkpoint), "cvae_sha256": ck_sha, "n": n,
+            "latent_cache": cfg.latent_cache or None}
+    torch.save({"velocity": ema.shadow, "velocity_raw": net.state_dict(), "config": dataclasses.asdict(cfg),
+                "latent_dim": model.latent_dim, "cond_dim": model.cond_dim, "cvae_sha256": ck_sha}, run / "flow.pt")
+    (run / "run.json").write_text(json.dumps({"config": dataclasses.asdict(cfg), "provenance": prov}, indent=2))
+    return run
+
+
+def load_flow(path, ema: bool = True) -> tuple[VelocityNet, dict]:
+    ck = torch.load(path, map_location="cpu", weights_only=True)
+    net = VelocityNet(ck["latent_dim"], ck["cond_dim"], ck["config"]["hidden"], ck["config"]["depth"])
+    net.load_state_dict(ck["velocity"] if ema else ck["velocity_raw"])
+    for p in net.parameters():
+        p.requires_grad_(False)
+    return net.eval(), ck

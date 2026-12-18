@@ -170,3 +170,36 @@ Summary file: `artifacts/eval/glasses_long_seeds_summary.json`.
 - Seed spread is much smaller at 6,000 steps (sd 2.3) than at 3,000 steps (sd 21).
 - The EBM again lowers glasses control (0.17 → 0.12 on all 3 seeds). This is now a consistent effect, not noise.
 - The wide decoder with the same recipe is about 4 FID better (1 seed). This gap is inside 2 sd, so it is not proven.
+
+## SOTA-inspired latent prior: flow matching + classifier-free guidance + EMA (2026-12-18)
+Why: LSGM and latent diffusion (LDM) put a learned diffusion/score prior in the autoencoder latent instead of
+N(0, I). Our latent is 64-D, so this is cheap on CPU. See `docs/sota_comparison.md`.
+Code: `src/facevae/models/flow.py`, `src/facevae/training/flow.py`, `configs/flow.yaml`, CLI `train-flow`,
+`evaluate --flow --flow-steps --guidance`. Tests: `tests/test_stage8_flow.py`.
+Method: rectified flow, MLP velocity net (4 layers, 512 wide, ≈ 0.6 M params), 20,000 steps, batch 512,
+AdamW 1e-3 cosine, EMA 0.999, y dropped with p = 0.1. Trained on the **same** posterior cache as each seed's EBM
+(`latent_cache.pt`), on the same frozen `cvae_glasses_long` decoder. Sampling: Euler ODE, 100 steps, from the
+same N(0, I) noise as the other rows. Training time ≈ 6–8 min per seed on CPU.
+Guidance w was picked on **val** (seed 0): FID 87.7 / 86.3 / 86.2 for w = 1 / 2 / 3; joint acc 0.64 / 0.72 / 0.78.
+EBM on val (same decoder): FID 144.5, joint 0.43. Then test once, 3 seeds, w = 1 (ablation) and w = 3 (picked).
+Summary file: `artifacts/eval/flow_vs_ebm_summary.json`. Script: `scripts/run_flow.sh`.
+
+| prior on `cvae_glasses_long` (3 seeds, test) | FID ↓ | joint acc ↑ | Smiling flip | glasses flip | Young flip | glasses unintended ↓ | s / image |
+|---|---|---|---|---|---|---|---|
+| N(0, I) | 233.9 ± 2.3 | 0.29 ± 0.02 | 0.45 | 0.17 | 0.11 | 0.09 | 0.001 |
+| latent EBM, 300 ULA steps | 146.6 ± 1.4 | 0.41 ± 0.01 | 0.66 | 0.12 | 0.16 | 0.06 | 0.002 |
+| **flow prior, w = 1** | **89.9 ± 0.9** | 0.64 ± 0.03 | 0.92 | 0.49 | 0.45 | 0.15 | 0.002 |
+| **flow prior + CFG, w = 3** | **88.5 ± 0.1** (88.5, 88.6, 88.5) | **0.79 ± 0.03** | **0.97** | **0.85** | **0.71** | 0.29 | 0.003 |
+
+- The flow prior beats the EBM by −57 FID on every seed, at the same decoder and similar sampling cost.
+  Reason: the EBM is a small correction to N(0, I) trained with short-run chains; the flow learns the whole
+  aggregated posterior with a plain regression loss (no MCMC in training).
+- The eyeglasses problem is solved at the prior level: flip 0.12 → 0.85, balanced acc 0.56 → 0.93.
+  So the decoder **can** draw glasses; N(0, I) and the EBM put z in regions where it does not.
+- Cost of guidance: when glasses are switched, other attributes change more (unintended 0.06 → 0.29).
+  w = 3 trades independence for control. w = 1 keeps unintended at 0.15.
+- Memorization check (`scripts/flow_memorization.py`, seed 0): median nearest-train-latent distance of flow
+  samples 5.88 (w = 1) / 6.07 (w = 3) vs 5.95 for real test faces; only 0.2 % of samples are closer than the
+  1 % quantile of test faces. The flow does not copy training latents.
+- Caveat: attribute numbers come from our own classifier. CFG can push images toward what that classifier
+  likes. Visual checks are still needed.

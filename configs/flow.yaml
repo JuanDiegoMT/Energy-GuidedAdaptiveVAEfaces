@@ -1,0 +1,16 @@
+# Latent flow-matching prior (rectified flow + classifier-free guidance + EMA) on the frozen CVAE.
+# Set cvae_checkpoint (and optionally latent_cache=<ebm run>/latent_cache.pt) with --set.
+name: flow
+output_dir: artifacts/runs
+cvae_checkpoint: ""
+latent_cache: ""
+hidden: 512
+depth: 4
+max_steps: 20000
+batch_size: 512
+lr: 0.001
+p_uncond: 0.1
+ema_decay: 0.999
+seed: 0
+log_every: 500
+posterior_draws: 1

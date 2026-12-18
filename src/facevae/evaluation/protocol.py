@@ -24,7 +24,11 @@ from facevae.evaluation.diagnostics import evaluate
 from facevae.evaluation.fid import fid_from_features, inception_features
 
 
-def generate(model, z0, y, energy=None, steps: int = 0, step_size: float = 0.01, generator=None):
+def generate(model, z0, y, energy=None, steps: int = 0, step_size: float = 0.01, generator=None, flow=None):
+    """flow: optional (VelocityNet, ode_steps, guidance); maps z0 to the prior sample before decoding."""
+    if flow is not None:
+        from facevae.models.flow import sample_flow
+        z0 = sample_flow(flow[0], z0, y, flow[1], flow[2])
     if energy is not None and steps > 0:
         from facevae.models.energy import total_potential
         from facevae.sampling.langevin import langevin
@@ -48,7 +52,7 @@ def real_features(manifest, split, cache_dir) -> np.ndarray:
     return f
 
 
-def flip_sweeps(model, clf, z, y_base, names, energy=None, steps=0, step_size=0.01, seed=0):
+def flip_sweeps(model, clf, z, y_base, names, energy=None, steps=0, step_size=0.01, seed=0, flow=None):
     """For each attribute k: same z (and same Langevin noise), y_k forced 0 then 1, others from y_base.
     success_k = mean[ pred_k(y_k=1) == 1 and pred_k(y_k=0) == 0 ];
     unintended_k = mean over other attributes j of P(pred_j differs between the two images)."""
@@ -56,8 +60,8 @@ def flip_sweeps(model, clf, z, y_base, names, energy=None, steps=0, step_size=0.
     for k, n in enumerate(names):
         y0, y1 = y_base.clone(), y_base.clone()
         y0[:, k], y1[:, k] = 0.0, 1.0
-        x0 = generate(model, z, y0, energy, steps, step_size, torch.Generator().manual_seed(seed))
-        x1 = generate(model, z, y1, energy, steps, step_size, torch.Generator().manual_seed(seed))
+        x0 = generate(model, z, y0, energy, steps, step_size, torch.Generator().manual_seed(seed), flow)
+        x1 = generate(model, z, y1, energy, steps, step_size, torch.Generator().manual_seed(seed), flow)
         p0, p1 = (predict(clf, x0) >= 0.5).float(), (predict(clf, x1) >= 0.5).float()
         others = [j for j in range(len(names)) if j != k]
         out[n] = {"flip_success": ((p1[:, k] == 1) & (p0[:, k] == 0)).float().mean().item(),
@@ -66,7 +70,8 @@ def flip_sweeps(model, clf, z, y_base, names, energy=None, steps=0, step_size=0.
 
 
 def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_path=None, langevin_steps=0,
-                   step_size=0.01, cache_dir="artifacts/eval_cache", n_sweep=500) -> dict:
+                   step_size=0.01, cache_dir="artifacts/eval_cache", n_sweep=500, flow_path=None, flow_steps=100,
+                   guidance=1.0, flow_ema=True) -> dict:
     from facevae.cli import _load_model
     model, ck = _load_model(checkpoint)
     data = ck["config"]["data"]
@@ -77,12 +82,22 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
         energy, meta = load_energy(energy_path)
         if meta["cvae_sha256"] != file_sha256(checkpoint):
             raise ValueError("energy model belongs to another checkpoint")
+    flow = None
+    if flow_path:
+        from facevae.training.ebm import file_sha256
+        from facevae.training.flow import load_flow
+        net, meta = load_flow(flow_path, flow_ema)
+        if meta["cvae_sha256"] != file_sha256(checkpoint):
+            raise ValueError("flow model belongs to another checkpoint")
+        flow = (net, flow_steps, guidance)
     ds = FaceDataset(data["manifest"], split, names, cache=True)
     loader = DataLoader(ds, batch_size=256, shuffle=False)
     rec = evaluate(model, loader, ck["config"]["loss"]["beta"], ck["config"]["loss"]["obs_std"], "cpu")
     res = {"checkpoint": str(checkpoint), "energy": str(energy_path) if energy_path else None, "split": split,
            "n_generated": n, "seed": seed, "langevin_steps": langevin_steps if energy is not None else 0,
-           "step_size": step_size, "params_generator": sum(p.numel() for p in model.parameters()),
+           "step_size": step_size, "flow": str(flow_path) if flow_path else None,
+           "flow_steps": flow_steps if flow else 0, "guidance": guidance if flow else None, "flow_ema": flow_ema,
+           "params_generator": sum(p.numel() for p in model.parameters()),
            "manifest_sha256": manifest_sha256(data["manifest"]),
            "recon": {k: rec[k] for k in ("loss", "recon_nll", "kl", "mse_pixel_posterior_mean", "active_units")}}
     g = torch.Generator().manual_seed(seed)
@@ -92,7 +107,7 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
         ys = next(iter(DataLoader(ds, batch_size=len(ds), shuffle=False)))["attributes"]
         y = ys[torch.arange(n) % len(ys)]
     t0 = time.time()
-    x = generate(model, z0, y, energy, langevin_steps, step_size, g)
+    x = generate(model, z0, y, energy, langevin_steps, step_size, g, flow)
     res["seconds_per_image"] = (time.time() - t0) / n
     res["fid"] = fid_from_features(inception_features(x), real_features(data["manifest"], split, cache_dir))
     res["fid_reference_n"] = len(ds)
@@ -100,5 +115,5 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
         clf, _ = load_classifier(classifier)
         res["attribute_fidelity"] = attribute_metrics(predict(clf, x), y, names)
         res["flip_sweeps"] = flip_sweeps(model, clf, z0[:n_sweep], y[:n_sweep], names, energy, langevin_steps,
-                                         step_size, seed)
+                                         step_size, seed, flow)
     return res
