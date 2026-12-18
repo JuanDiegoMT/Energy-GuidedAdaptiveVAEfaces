@@ -19,7 +19,7 @@ from facevae.data.dataset import FaceDataset
 from facevae.data.manifest import manifest_sha256
 from facevae.evaluation.diagnostics import evaluate
 from facevae.losses import vae_loss
-from facevae.models.routing import gate_entropy
+from facevae.models.routing import balance_penalty, gate_entropy
 from facevae.models.vae import VAE
 from facevae.sampling.gaussian import save_prior_samples, save_reconstructions
 from facevae.training.checkpoint import check_compatible, load_checkpoint, restore_rng, save_checkpoint
@@ -70,9 +70,9 @@ def build_model(cfg: dict) -> VAE:
         from facevae.models.routing import RoutedDecoder
         w = m.get("expert_width", 1.0)
         decoder = RoutedDecoder(m["latent_dim"], [max(1, round(c * w)) for c in m["channels"]], cond_dim,
-                                m.get("n_experts", 4), dropout)
+                                m.get("n_experts", 4), dropout, m.get("cond_every_layer", False))
     return VAE(latent_dim=m["latent_dim"], channels=tuple(m["channels"]), cond_dim=cond_dim, decoder=decoder,
-               dropout=dropout)
+               dropout=dropout, cond_every_layer=m.get("cond_every_layer", False))
 
 
 def train(cfg: Config, resume=None) -> Path:
@@ -80,7 +80,7 @@ def train(cfg: Config, resume=None) -> Path:
     cfgd = cfg.to_dict()
     mhash = manifest_sha256(cfg.data.manifest)
     train_ds = FaceDataset(cfg.data.manifest, "train", cfg.data.attributes, limit=cfg.data.train_limit,
-                           cache=cfg.data.cache_images)
+                           cache=cfg.data.cache_images, oversample=cfg.data.oversample)
     val_ds = FaceDataset(cfg.data.manifest, "val", cfg.data.attributes, limit=cfg.data.val_limit,
                          cache=cfg.data.cache_images)
     if len(train_ds) == 0:
@@ -146,9 +146,9 @@ def train(cfg: Config, resume=None) -> Path:
             out = model(x, y)
             loss = vae_loss(x, out, cfg.loss.beta, cfg.loss.obs_std)
             gates = getattr(model.decoder, "last_gates", None)
-            if gates is not None and cfg.loss.balance_weight > 0:
-                usage = gates.mean(0)
-                loss.total = loss.total + cfg.loss.balance_weight * len(usage) * usage.pow(2).sum()
+            bal = balance_penalty(gates) if gates is not None else None
+            if bal is not None and cfg.loss.balance_weight > 0:
+                loss.total = loss.total + cfg.loss.balance_weight * bal
             if not torch.isfinite(loss.total):
                 raise FloatingPointError(
                     f"non-finite loss at step {step}: recon={loss.recon_nll.item()} kl={loss.kl.item()} "
@@ -169,7 +169,8 @@ def train(cfg: Config, resume=None) -> Path:
                     "logvar_min": out.logvar.min().item(), "logvar_max": out.logvar.max().item(),
                     "seconds": round(time.time() - t0, 2),
                     **({"gate_usage": gates.detach().mean(0).tolist(),
-                        "gate_entropy": float(gate_entropy(gates.detach()))} if gates is not None else {})}) + "\n")
+                        "gate_entropy": float(gate_entropy(gates.detach())),
+                        "balance_penalty": float(bal.detach())} if gates is not None else {})}) + "\n")
                 log.flush()
             if step % cfg.train.ckpt_every == 0:
                 checkpoint()

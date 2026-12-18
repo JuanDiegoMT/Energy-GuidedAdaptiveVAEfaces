@@ -20,7 +20,7 @@ from facevae.data.manifest import read_manifest
 
 class FaceDataset(Dataset):
     def __init__(self, manifest_path, split: str, attributes: list[str] | None = None,
-                 limit: int | None = None, cache: bool = False):
+                 limit: int | None = None, cache: bool = False, oversample: dict | None = None):
         self.manifest = read_manifest(manifest_path)
         names = self.manifest.attribute_names
         attributes = list(attributes or [])
@@ -32,6 +32,12 @@ class FaceDataset(Dataset):
         self.rows = [r for r in self.manifest.rows if r.split == split]
         if limit is not None:
             self.rows = self.rows[:limit]
+        # oversample {attr: k}: rows with attr = 1 appear k times (deterministic; use for TRAIN only).
+        for a, k in (oversample or {}).items():
+            if a not in names:
+                raise KeyError(f"oversample attribute not in manifest: {a}")
+            c = names.index(a)
+            self.rows = self.rows + [r for r in self.rows if r.attributes[c] == 1] * (int(k) - 1)
         self.root = Path(self.manifest.root)
         # cache=True: decode every image once into a uint8 array [N,64,64,3] (≈12 KB/image).
         self._cache = np.stack([self._load(r) for r in self.rows]) if cache and self.rows else None

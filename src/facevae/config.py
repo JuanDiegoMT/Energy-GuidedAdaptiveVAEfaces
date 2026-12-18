@@ -16,6 +16,7 @@ class DataConfig:
     num_workers: int = 0
     train_limit: int | None = None  # use only the first N training rows (debug/overfit)
     val_limit: int | None = None
+    oversample: dict = field(default_factory=dict)  # TRAIN only: {attribute: k} repeats positive rows k times
     cache_images: bool = False  # decode all images into RAM once (fast CPU training)
 
 
@@ -28,6 +29,7 @@ class ModelConfig:
     n_experts: int = 4  # routed only
     expert_width: float = 0.5  # routed only: expert channels = round(channels * expert_width)
     dropout: float = 0.0  # decoder dropout (Stage 5C MC dropout)
+    cond_every_layer: bool = False  # CVAE: also feed y to every decoder block
 
 
 @dataclass
@@ -114,6 +116,10 @@ def validate_config(cfg: Config) -> None:
         raise ValueError("model.decoder must be plain or routed")
     if cfg.model.decoder == "routed" and cfg.model.n_experts < 1:
         raise ValueError("model.n_experts must be >= 1")
+    if any(not isinstance(k, int) or k < 1 for k in cfg.data.oversample.values()):
+        raise ValueError("data.oversample factors must be integers >= 1")
+    if cfg.model.cond_every_layer and not cfg.model.conditional:
+        raise ValueError("model.cond_every_layer needs model.conditional = true")
     if not 0 <= cfg.model.dropout < 1:
         raise ValueError("model.dropout must be in [0, 1)")
     if cfg.train.device not in ("auto", "cpu", "cuda"):

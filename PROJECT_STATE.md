@@ -18,7 +18,7 @@ CelebA labels/identities (HF mirror), identity-disjoint split 24,184 / 2,955 / 2
 removed. Decision: `docs/decisions/0003-data-source-and-dedupe.md`.
 
 ## Verified commands
-- `.venv/bin/python -m pytest -q` → 59 passed, ≈ 11 s.
+- `.venv/bin/python -m pytest -q` → 67 passed, ≈ 12 s.
 - Train: `python -m facevae.cli train --config configs/<beta1|beta2|beta4|cvae|cvae_routed|cvae_wide|cvae_dropout>.yaml`
   (3,000 steps ≈ 10–12 min alone on this CPU).
 - EBM: `train-ebm --config configs/ebm.yaml --set cvae_checkpoint=<cvae run>/checkpoint.pt` (≈ 3 min, 2 threads).
@@ -33,6 +33,10 @@ VAE 348 · β=4 269 · CVAE 303 · **CVAE + EBM (300 ULA steps) 202** · routing
 EBM also doubles Smiling flip success (0.23 → 0.45). Routing is a negative result. Eyeglasses control fails.
 **3 seeds (CVAE vs CVAE + EBM):** FID 326.7 ± 20.7 → 215.0 ± 11.9; paired change −112 ± 10 on every seed.
 Smiling flip 0.23 ± 0.04 → 0.44 ± 0.02. Runs: `cvae_s{1,2}-*`, `ebm_s{1,2}-*`.
+**Follow-ups (3 seeds):** routing + load-balance penalty FID 331 ± 19 (experts averaged, not specialised);
+capacity-matched wide decoder 294 ± 6 (best non-EBM). Routing stays a negative result.
+**Eyeglasses:** decoder cannot draw glasses (11 % in reconstructions). y at every layer: no change.
+Oversampling glasses 5×: reconstruction 29 %, flip 0.01 → 0.06 (1 seed). Still poor.
 
 ## Limits
 - Three seeds only for CVAE and CVAE + EBM; one seed for the rest. Seed sd ≈ 21 FID, so single-seed gaps < ~40 FID are noise.
@@ -46,5 +50,5 @@ Smiling flip 0.23 ± 0.04 → 0.44 ± 0.02. Runs: `cvae_s{1,2}-*`, `ebm_s{1,2}-*
 - `FACEVAE_THREADS=<n>` when two jobs share the CPU.
 
 ## Next tasks (need a decision on budget)
-1. Longer CVAE training or stronger conditioning to fix Eyeglasses.
-2. EBM with longer training chains or a replay buffer; routing with `loss.balance_weight > 0`.
+1. Eyeglasses: longer training / sharper decoder (smaller σ or perceptual loss); EBM on `cvae_glasses`.
+2. EBM with longer training chains or a replay buffer; EBM on the wide decoder.

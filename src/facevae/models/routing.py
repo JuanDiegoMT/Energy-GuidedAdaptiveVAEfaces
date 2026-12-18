@@ -19,10 +19,18 @@ def gate_entropy(g: torch.Tensor) -> torch.Tensor:
     return -(g * torch.log(g.clamp_min(1e-12))).sum(1).mean()
 
 
+def balance_penalty(g: torch.Tensor) -> torch.Tensor:
+    """Load-balance penalty E * sum_e (mean_b g_be)^2 (soft-gate form of the Switch auxiliary loss).
+    Equals 1 when batch usage is uniform, E when one expert takes everything."""
+    usage = g.mean(0)
+    return len(usage) * usage.pow(2).sum()
+
+
 class RoutedDecoder(nn.Module):
-    def __init__(self, latent_dim: int, channels, cond_dim: int = 0, n_experts: int = 4, dropout: float = 0.0):
+    def __init__(self, latent_dim: int, channels, cond_dim: int = 0, n_experts: int = 4, dropout: float = 0.0,
+                 cond_every_layer: bool = False):
         super().__init__()
-        self.experts = nn.ModuleList(Decoder(latent_dim, tuple(channels), cond_dim, dropout)
+        self.experts = nn.ModuleList(Decoder(latent_dim, tuple(channels), cond_dim, dropout, cond_every_layer)
                                      for _ in range(n_experts))
         self.gate = nn.Linear(latent_dim + cond_dim, n_experts)
         self.last_gates: torch.Tensor | None = None

@@ -86,3 +86,41 @@ Paired FID change per seed: −101, −121, −112 (mean −112 ± 10). The EBM 
 seeds and much larger than the seed-to-seed spread, so it is not training-seed noise (n = 3; same z sample).
 The CVAE seed spread (sd ≈ 21 FID) also shows that single-seed gaps below ~40 FID in the ladder above
 (e.g. CVAE 303 vs wide 296 vs routing 303) cannot be separated from noise.
+
+## Follow-ups (2026-12-17/18): balanced routing, capacity control seeds, Eyeglasses control
+Tests: `tests/test_stage7_followups.py` — RED (ImportError `balance_penalty`) → GREEN for the penalty and
+`cond_every_layer` tests. The two oversampling tests were written together with the code (no separate RED run).
+Suite: 67 passed. Scripts: `scripts/run_followups.sh`, `scripts/diag_condition_use.py`.
+Summary JSON: `artifacts/eval/routing_seeds_summary.json`.
+
+### Routing with load-balance penalty (`configs/cvae_routed_bal.yaml`, weight 1000)
+Penalty = E · Σ_e (batch-mean gate_e)², 1 when usage is uniform, E when one expert takes all.
+Pilot (400 steps): weight 100 → usage 0.34/0.11/0.09/0.47; weight 1000 → 0.32/0.28/0.18/0.22. Chose 1000.
+
+| model (test) | seeds | FID ↓ (mean ± sd) | recon MSE | Smiling flip | joint acc |
+|---|---|---|---|---|---|
+| CVAE | 3 | 326.7 ± 20.7 | 0.0089 | 0.22 ± 0.04 | 0.24 ± 0.01 |
+| routing, no balance | 1 | 303.3 | 0.0093 | 0.20 | 0.19 |
+| routing + balance | 3 | 331.4 ± 19.0 (336, 311, 348) | 0.0092 | 0.18 ± 0.04 | 0.28 ± 0.00 |
+| wide control (same params, no routing) | 3 | **294.1 ± 5.5** (296, 288, 298) | 0.0089 | 0.23 ± 0.05 | 0.25 ± 0.01 |
+
+- The penalty works mechanically: final usage 0.24/0.25/0.27/0.24. But per-sample gate entropy is 1.36 of
+  max 1.39 nats: every image uses all experts almost equally. The experts are averaged, not specialised.
+- Balanced routing is not better than the plain CVAE and is worse than the capacity-matched control
+  (FID +37 on average, worse MSE). **Routing remains a negative result** in this setting.
+- The capacity-matched wide decoder is the best non-EBM decoder (FID 294 ± 6 vs CVAE 327 ± 21).
+
+### Eyeglasses control (1 seed each, seed 0)
+Diagnostic (`scripts/diag_condition_use.py`, 196 real test faces with glasses, decode(μ(x,y), y)):
+| model | glasses seen in reconstruction (y=1) | same z, y=0 | flip success (prior z) | Eyeglasses bal. acc |
+|---|---|---|---|---|
+| CVAE | 11 % | 7 % | 0.01 | 0.50 |
+| y at every decoder layer (`cvae_ydeep`) | 11 % | 6 % | 0.01 | 0.50 |
+| glasses rows oversampled 5× (`cvae_glasses`) | **29 %** | 9 % | **0.06** | 0.53 |
+
+- Root cause: the decoder cannot draw glasses even when it reconstructs a real face with glasses (11 %).
+  Thin dark frames are lost in the blurry Gaussian-decoder output. It is not mainly a conditioning problem:
+  feeding y to every layer changed nothing. (Smiling, by contrast, is used: 92 % with y=1 vs 25 % with y=0.)
+- Oversampling helps a little (reconstruction 11 → 29 %, flip 0.01 → 0.06) at the same FID (303) and MSE.
+  Eyeglasses control is still poor. Next levers: longer training, a sharper decoder/likelihood (smaller σ or
+  perceptual loss), and the EBM on top of the oversampled CVAE.

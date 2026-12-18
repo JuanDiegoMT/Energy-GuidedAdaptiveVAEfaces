@@ -47,32 +47,48 @@ class Encoder(nn.Module):
 
 
 class Decoder(nn.Module):
-    def __init__(self, latent_dim: int, channels: tuple[int, ...], cond_dim: int = 0, dropout: float = 0.0):
+    """cond_every_layer=True: y [B,K] is also concatenated as K constant channels to the input of EVERY
+    transposed-conv block (stronger conditioning; the plain CVAE only feeds y to the first linear layer)."""
+
+    def __init__(self, latent_dim: int, channels: tuple[int, ...], cond_dim: int = 0, dropout: float = 0.0,
+                 cond_every_layer: bool = False):
         super().__init__()
+        if cond_every_layer and cond_dim == 0:
+            raise ValueError("cond_every_layer needs cond_dim > 0")
         rev = list(channels)[::-1]
         self.c0 = rev[0]
+        self.cond_dim = cond_dim
+        self.cond_every_layer = cond_every_layer
+        extra = cond_dim if cond_every_layer else 0
         self.fc = nn.Linear(latent_dim + cond_dim, rev[0] * 4 * 4)
         layers = []
         for c_in, c_out in zip(rev, rev[1:]):
-            layers += [nn.ConvTranspose2d(c_in, c_out, 4, stride=2, padding=1), nn.LeakyReLU(0.2)]
+            layers += [nn.ConvTranspose2d(c_in + extra, c_out, 4, stride=2, padding=1), nn.LeakyReLU(0.2)]
             if dropout > 0:  # Stage 5C MC dropout; absent when 0 so old checkpoints keep their keys
                 layers += [nn.Dropout(dropout)]
-        layers += [nn.ConvTranspose2d(rev[-1], 3, 4, stride=2, padding=1)]
+        layers += [nn.ConvTranspose2d(rev[-1] + extra, 3, 4, stride=2, padding=1)]
         self.deconv = nn.Sequential(*layers)
 
     def forward(self, z: torch.Tensor) -> torch.Tensor:
         h = torch.nn.functional.leaky_relu(self.fc(z), 0.2).view(-1, self.c0, 4, 4)
-        return torch.sigmoid(self.deconv(h))
+        if not self.cond_every_layer:
+            return torch.sigmoid(self.deconv(h))
+        y = z[:, -self.cond_dim:]
+        for layer in self.deconv:
+            if isinstance(layer, nn.ConvTranspose2d):
+                h = torch.cat([h, y[:, :, None, None].expand(-1, -1, *h.shape[2:])], dim=1)
+            h = layer(h)
+        return torch.sigmoid(h)
 
 
 class VAE(nn.Module):
     def __init__(self, latent_dim: int = 64, channels: tuple[int, ...] = (32, 64, 128, 256), cond_dim: int = 0,
-                 decoder: nn.Module | None = None, dropout: float = 0.0):
+                 decoder: nn.Module | None = None, dropout: float = 0.0, cond_every_layer: bool = False):
         super().__init__()
         self.latent_dim = latent_dim
         self.cond_dim = cond_dim
         self.encoder = Encoder(latent_dim, tuple(channels), in_ch=3 + cond_dim)
-        self.decoder = decoder if decoder is not None else Decoder(latent_dim, tuple(channels), cond_dim, dropout)
+        self.decoder = decoder if decoder is not None else Decoder(latent_dim, tuple(channels), cond_dim, dropout, cond_every_layer)
 
     def _check_y(self, y, batch: int):
         if self.cond_dim == 0:

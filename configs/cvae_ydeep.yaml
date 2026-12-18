@@ -1,0 +1,25 @@
+# Follow-up for weak Eyeglasses control: y is fed to EVERY decoder block (not only the first linear layer).
+# Same data, architecture, beta = 1, seed and budget as configs/beta1.yaml.
+name: cvae_ydeep
+output_dir: artifacts/runs
+data:
+  manifest: data/celebahq64/manifest.csv
+  attributes: [Smiling, Eyeglasses, Young]
+  batch_size: 64
+  num_workers: 0
+  cache_images: true
+model:
+  latent_dim: 64
+  channels: [32, 64, 128, 256]
+  conditional: true
+  cond_every_layer: true
+loss:
+  beta: 1.0
+  obs_std: 0.1
+train:
+  max_steps: 3000
+  lr: 0.0005
+  seed: 0
+  device: auto
+  log_every: 50
+  ckpt_every: 1000
