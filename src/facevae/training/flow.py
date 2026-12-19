@@ -39,6 +39,8 @@ class FlowConfig:
     ema_decay: float = 0.999
     seed: int = 0
     log_every: int = 500
+    ckpt_every: int = 0  # > 0: write <run>/resume.pt every N steps
+    resume: str = ""  # path of a resume.pt: continue that run in its own folder
     posterior_draws: int = 1
     train_limit: int | None = None
 
@@ -88,9 +90,20 @@ def train_flow(cfg: FlowConfig) -> Path:
         z_base = cache_posterior(base, ds, cfg.posterior_draws, cfg.seed + 7)["z"]  # same row order as cache["z"]
         del ds
     z_all, y_all = cache["z"], (cache["y"] if model.cond_dim else None)
+    state = None
+    if cfg.resume:
+        state = torch.load(cfg.resume, map_location="cpu", weights_only=True)
+        skip = ("resume", "ckpt_every", "output_dir")
+        new, old = dataclasses.asdict(cfg), state["config"]
+        diff = [k for k in new if k not in skip and new[k] != old.get(k)]
+        if diff or state["cvae_sha256"] != ck_sha or state["base_sha256"] != base_sha:
+            raise ValueError(f"cannot resume: different config or checkpoints {diff}")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     run = Path(cfg.output_dir) / f"{cfg.name}-{stamp}-{uuid.uuid4().hex[:6]}"
-    run.mkdir(parents=True)
+    if state:
+        run = Path(cfg.resume).parent
+    else:
+        run.mkdir(parents=True)
     if cfg.kind == "energy":
         from facevae.models.multiscale_energy import MultiscaleEnergy, denoising_loss
         net_cls, loss_fn = MultiscaleEnergy, denoising_loss
@@ -104,9 +117,16 @@ def train_flow(cfg: FlowConfig) -> Path:
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, cfg.max_steps)
     g = torch.Generator().manual_seed(cfg.seed + 1)
     n = z_all.shape[0]
-    log = (run / "metrics.jsonl").open("w")
-    run_loss = 0.0
-    for step in range(1, cfg.max_steps + 1):
+    run_loss, first = 0.0, 1
+    if state:
+        net.load_state_dict(state["net"])
+        ema.shadow = state["ema"]
+        opt.load_state_dict(state["opt"])
+        sched.load_state_dict(state["sched"])
+        g.set_state(state["generator"])
+        run_loss, first = state["run_loss"], state["step"] + 1
+    log = (run / "metrics.jsonl").open("a")
+    for step in range(first, cfg.max_steps + 1):
         idx = torch.randint(0, n, (cfg.batch_size,), generator=g)
         field = net
         if base is not None:
@@ -129,12 +149,18 @@ def train_flow(cfg: FlowConfig) -> Path:
                                   "seconds": round(time.time() - t0, 1)}) + "\n")
             log.flush()
             run_loss = 0.0
+        if cfg.ckpt_every and step % cfg.ckpt_every == 0 and step < cfg.max_steps:
+            torch.save({"step": step, "net": net.state_dict(), "ema": ema.shadow, "opt": opt.state_dict(),
+                        "sched": sched.state_dict(), "generator": g.get_state(), "run_loss": run_loss,
+                        "config": dataclasses.asdict(cfg), "cvae_sha256": ck_sha, "base_sha256": base_sha}, run / "resume.tmp")
+            (run / "resume.tmp").replace(run / "resume.pt")  # atomic: a power cut leaves the previous file
     log.close()
     prov = {"cvae_checkpoint": str(cfg.cvae_checkpoint), "cvae_sha256": ck_sha, "n": n,
             "latent_cache": cfg.latent_cache or None}
     torch.save({"velocity": ema.shadow, "velocity_raw": net.state_dict(), "config": dataclasses.asdict(cfg),
                 "latent_dim": model.latent_dim, "cond_dim": model.cond_dim, "latent_grid": grid, "base_sha256": base_sha, "cvae_sha256": ck_sha}, run / "flow.pt")
     (run / "run.json").write_text(json.dumps({"config": dataclasses.asdict(cfg), "provenance": prov}, indent=2))
+    (run / "resume.pt").unlink(missing_ok=True)
     return run
 
 

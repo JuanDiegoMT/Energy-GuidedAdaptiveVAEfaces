@@ -273,3 +273,31 @@ Test, 3 seeds, same decoder per seed:
 - Memorization (seed 0): median nearest-train distance 6.18 vs 5.95 for real test faces. No copying found.
 - The reference "latents of real test faces" uses the same images as the FID reference, so it is a little optimistic.
 Summary: `artifacts/eval/ms_ebm_summary.json`, `artifacts/eval/decoder_ceiling_test.jsonl`.
+
+## Spatial latent and two-level model (2026-12-18, IN PROGRESS, seed 0 only)
+Code: `models/spatial.py`, `models/multiscale_energy.py` (`WithContext`), `evaluation/protocol.py` (`cascade_prior`),
+`training/flow.py` (attention, noise shift, base checkpoint, resume). Configs: `cvae_spatial`, `ms_ebm_spatial`, `cascade`.
+Tests first: `test_stage11_spatial.py`, `test_stage12_cascade.py`, `test_stage13_resume.py`; suite 97 passed. The first
+version of `test_latent_is_spatial` was too strict (GroupNorm statistics are global); the threshold was relaxed.
+
+Decoder limit = FID with latents of real val faces. Vector model: 80.4.
+| latent | σ | steps | s / step | KL (nats) | recon MSE | decoder limit ↓ |
+|---|---|---|---|---|---|---|
+| 8×8×8 | 0.1 | 1,000 | 0.91 | 464 | 0.0077 | 135.7 |
+| 8×8×8 | 0.05 | 1,000 | 0.90 | 976 | 0.0063 | 109.7 |
+| 16×16×4 | 0.1 | 1,000 | 1.20 | 899 | 0.0061 | 91.4 |
+| **16×16×4** | 0.1 | **6,000** | 1.25 | 969 | **0.0021** | **37.7** |
+
+Priors on the 16×16×4 latent (val; vector multi-scale EBM = 83.3):
+| prior | steps | w | FID ↓ | joint acc | visual check (10 samples) |
+|---|---|---|---|---|---|
+| flow, conv net | 10,000 | 1 / 2 / 3 | 70.8 / 69.1 / 68.6 | 0.63 / 0.84 / 0.92 | sharp, many deformed faces |
+| flow, + attention, noise shift 3 | 10,000 | 1 | 68.4 | 0.66 | same problem |
+| **two levels, flow detail** | 5,000 | 1 | **65.1** | 0.80 | most faces well formed; some defects |
+
+- FID alone was misleading: the one-level samples had a better FID than the vector model and worse faces.
+- Two levels: the vector multi-scale EBM (w = 3) draws a coarse face; the second prior adds detail given that image.
+- The detail level as an EBM was stopped at step ≈ 1,500 of 10,000 (the PC was needed). It has no result. That run
+  had no saved state. Training now saves `resume.pt` every 100 steps and continues exactly.
+- The decoder fine-tune was not applied to the spatial CVAE.
+- Test, seed 0, two levels with flow detail (w = 1, the only value tried): FID 67.3, joint acc 0.77, glasses flip 0.86 (vector EBM, seed 0: 85.3).

@@ -3,9 +3,17 @@
 Updated: 2026-12-18.
 
 ## Milestone
-**Requested work finished.** Stages 0–6, seed replication, SOTA comparison, flow prior, perceptual-loss test and multi-scale EBM are done.
-Read `docs/RESULTS.md` first (best model, table, limits, how to reproduce).
-Details: `docs/evidence/stage1_2_real.md`, `docs/evidence/stage3_6.md`, `docs/sota_comparison.md`. Lessons: `docs/lecciones/`.
+Stages 0–6, seeds, SOTA comparison, flow prior, perceptual loss and multi-scale EBM are finished (3 seeds: FID 84.4).
+**In progress: two-level latent model (spatial latent, sharper faces), seed 0 only.** Read `docs/RESULTS.md` first.
+Details: `docs/evidence/stage1_2_real.md`, `docs/evidence/stage3_6.md` (last section), `docs/sota_comparison.md`. Lessons: `docs/lecciones/`.
+
+### Resume here
+1. Detail level as an EBM, seed 0 (≈ 4 h training + ≈ 30 min evaluation). Same command to start or to continue after a cut:
+   `FACEVAE_THREADS=4 scripts/run_cascade.sh 0 val 10000 ebm:1 ebm:2`
+2. Choose w on val. Then one test run: `scripts/run_cascade.sh 0 test 10000 ebm:<w>`.
+3. Seeds 1 and 2 (≈ 6.5 h each): `python -m facevae.cli train --config configs/cvae_spatial.yaml --set train.seed=<S>
+   --set name=cvae_spatial_s<S>` (≈ 2 h; continue with `--resume <run>/checkpoint.pt`, saved every 1,000 steps), then step 1 with seed S.
+4. Grid: `scripts/compare_cascade.py`. Update RESULTS.md, commit locally, owner pushes.
 
 ## Environment (verified)
 Fedora PC · i5-1135G7 (4 cores / 8 threads) · 7.5 GB RAM · no GPU · Python 3.13 venv `.venv`
@@ -18,7 +26,7 @@ CelebA labels/identities (HF mirror), identity-disjoint split 24,184 / 2,955 / 2
 removed. Decision: `docs/decisions/0003-data-source-and-dedupe.md`.
 
 ## Verified commands
-- `.venv/bin/python -m pytest -q` → 84 passed, ≈ 18 s.
+- `.venv/bin/python -m pytest -q` → 97 passed, ≈ 30 s.
 - Train: `python -m facevae.cli train --config configs/<beta1|beta2|beta4|cvae|cvae_routed|cvae_wide|cvae_dropout>.yaml`
   (3,000 steps ≈ 10–12 min alone on this CPU).
 - EBM: `train-ebm --config configs/ebm.yaml --set cvae_checkpoint=<cvae run>/checkpoint.pt` (≈ 3 min, 2 threads).
@@ -49,6 +57,6 @@ Negative results: adaptive routing, σ = 0.05, y at every layer, VGG16 perceptua
 - `FACEVAE_THREADS=<n>` when two jobs share the CPU.
 
 ## Optional next ideas (not started)
-1. Spatial latent (for example 8×8×4) + small flow model: the most likely way to reduce blur.
-2. Resize-convolution decoder, then retry the perceptual loss; adversarial loss.
+1. Decoder fine-tune (lower learning rate) on the spatial CVAE.
+2. Longer training of the detail level; resolution of the remaining face defects.
 3. Lower guidance for glasses only, to reduce unintended changes.
