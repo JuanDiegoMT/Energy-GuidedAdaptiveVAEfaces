@@ -1,0 +1,30 @@
+{
+  "version": "2.0.0",
+  "inputs": [
+    {
+      "id": "seed",
+      "type": "promptString",
+      "description": "Semilla: otro número da otras caras",
+      "default": "7"
+    }
+  ],
+  "tasks": [
+    {
+      "label": "Demo: generar caras",
+      "type": "shell",
+      "command": "scripts/demo.sh 0 && code -r artifacts/demo/*.png",
+      "options": { "env": { "FACEVAE_THREADS": "2", "NO_OPEN": "1" } },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Demo: otras caras (elegir semilla)",
+      "type": "shell",
+      "command": "scripts/demo.sh '${input:seed}' && code -r artifacts/demo/*.png",
+      "options": { "env": { "FACEVAE_THREADS": "2", "NO_OPEN": "1" } },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    }
+  ]
+}
