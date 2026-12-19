@@ -50,6 +50,35 @@ def multiscale_prior(net, steps=100, guidance=1.0, mcmc=0, step_scale=0.2, seed=
     return prior
 
 
+def cascade_prior(fine_path, base_checkpoint, base_prior, steps=100, guidance=1.0, base_guidance=3.0, seed=0):
+    """Two-level prior: noise -> vector latent (multi-scale EBM) -> coarse image -> spatial latent given that image.
+    The coarse noise has a fixed seed, so flip sweeps compare the same coarse noise."""
+    from facevae.cli import _load_model
+    from facevae.models.flow import sample_flow
+    from facevae.models.multiscale_energy import WithContext, sample_multiscale
+    from facevae.training.flow import load_flow
+    from facevae.training.multiscale_ebm import load_multiscale
+    base, bck = _load_model(base_checkpoint)
+    energy = torch.load(fine_path, map_location="cpu", weights_only=True)["config"].get("kind") == "energy"
+    net, meta = (load_multiscale if energy else load_flow)(fine_path)
+    check_flow_matches({"cvae_sha256": meta["base_sha256"]}, base_checkpoint, bck)
+    bnet, bmeta = load_multiscale(base_prior)
+    check_flow_matches(bmeta, base_checkpoint, bck)
+
+    def prior(z0, y):
+        zb = torch.randn(len(z0), base.latent_dim, generator=torch.Generator().manual_seed(seed + 101))
+        prior.coarse = generate(base, zb, y, flow=multiscale_prior(bnet, 100, base_guidance))
+        out = []
+        for i in range(0, len(z0), 500):
+            f, zz, yy = WithContext(net, prior.coarse[i:i + 500]), z0[i:i + 500], y[i:i + 500]
+            out.append(sample_multiscale(f, zz, yy, steps, guidance)[0] if energy
+                       else sample_flow(f, zz, yy, steps, guidance))
+        return torch.cat(out)
+    prior.info = {}
+    prior.fine_sha = meta["cvae_sha256"]
+    return prior
+
+
 def check_flow_matches(flow_meta: dict, checkpoint, ck: dict) -> None:
     """The flow must be fitted on this checkpoint, or on the parent that shares its frozen encoder."""
     from facevae.training.ebm import file_sha256
@@ -89,7 +118,8 @@ def flip_sweeps(model, clf, z, y_base, names, energy=None, steps=0, step_size=0.
 
 def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_path=None, langevin_steps=0,
                    step_size=0.01, cache_dir="artifacts/eval_cache", n_sweep=500, flow_path=None, flow_steps=100,
-                   guidance=1.0, flow_ema=True, ms_ebm_path=None, mcmc=0, mcmc_scale=0.2) -> dict:
+                   guidance=1.0, flow_ema=True, ms_ebm_path=None, mcmc=0, mcmc_scale=0.2,
+                   base_checkpoint=None, base_prior=None, base_guidance=3.0) -> dict:
     from facevae.cli import _load_model
     model, ck = _load_model(checkpoint)
     data = ck["config"]["data"]
@@ -101,6 +131,13 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
         if meta["cvae_sha256"] not in (file_sha256(checkpoint), ck.get("extra", {}).get("latent_parent_sha256")):
             raise ValueError("energy model belongs to another checkpoint")
     flow = None
+    if base_checkpoint:
+        fine = ms_ebm_path or flow_path
+        flow = cascade_prior(fine, base_checkpoint, base_prior, flow_steps, guidance, base_guidance, seed)
+        check_flow_matches({"cvae_sha256": flow.fine_sha}, checkpoint, ck)
+        ms_ebm_path = flow_path = None
+        res_prior = {"fine_prior": str(fine), "base_checkpoint": str(base_checkpoint), "base_prior": str(base_prior),
+                     "base_guidance": base_guidance}
     if ms_ebm_path:
         if flow_path or energy_path:
             raise ValueError("use one prior: --ms-ebm, --flow or --energy")
@@ -124,6 +161,8 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
            "params_generator": sum(p.numel() for p in model.parameters()),
            "manifest_sha256": manifest_sha256(data["manifest"]),
            "recon": {k: rec[k] for k in ("loss", "recon_nll", "kl", "mse_pixel_posterior_mean", "active_units")}}
+    if base_checkpoint:
+        res.update(res_prior)
     g = torch.Generator().manual_seed(seed)
     z0 = torch.randn(n, model.latent_dim, generator=g)
     y = None

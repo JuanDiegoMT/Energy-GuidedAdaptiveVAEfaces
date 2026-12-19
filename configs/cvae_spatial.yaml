@@ -1,0 +1,25 @@
+# Spatial latent CVAE. Same data, oversampling, beta and steps as cvae_glasses_long.yaml.
+name: cvae_spatial
+output_dir: artifacts/runs
+data:
+  manifest: data/celebahq64/manifest.csv
+  attributes: [Smiling, Eyeglasses, Young]
+  batch_size: 64
+  num_workers: 0
+  cache_images: true
+  oversample: {Eyeglasses: 5}
+model:
+  latent_dim: 1024
+  channels: [32, 64, 128, 128]
+  conditional: true
+  latent_grid: 16  # z = [4, 16, 16], stored flat (1,024 numbers); chosen by val pilots, see docs/evidence/stage3_6.md
+loss:
+  beta: 1.0
+  obs_std: 0.1
+train:
+  max_steps: 6000
+  lr: 0.0005
+  seed: 0
+  device: auto
+  log_every: 50
+  ckpt_every: 1000

@@ -16,7 +16,7 @@ from pathlib import Path
 import torch
 import yaml
 
-from facevae.models.flow import EMA, VelocityNet, flow_matching_loss
+from facevae.models.flow import EMA, flow_matching_loss, make_field
 from facevae.training.ebm import cache_posterior, file_sha256
 
 
@@ -26,9 +26,12 @@ class FlowConfig:
     kind: str = "velocity"  # velocity (flow matching) | energy (multi-scale EBM)
     output_dir: str = "artifacts/runs"
     cvae_checkpoint: str = ""
+    base_checkpoint: str = ""  # two-level model: vector CVAE whose decoded image conditions a spatial latent
     latent_cache: str = ""  # optional: <ebm run>/latent_cache.pt
     hidden: int = 512
     depth: int = 4
+    attention: bool = False  # spatial latent only: self-attention after every block
+    noise_shift: float = 1.0  # > 1: train more on high noise levels (global layout)
     max_steps: int = 0
     batch_size: int = 512
     lr: float = 1e-3
@@ -70,6 +73,20 @@ def train_flow(cfg: FlowConfig) -> Path:
         ds = FaceDataset(data["manifest"], "train", data["attributes"], limit=cfg.train_limit,
                          cache=data.get("cache_images", False))
         cache = cache_posterior(model, ds, cfg.posterior_draws, cfg.seed)
+        del ds  # free the image cache
+    base, base_sha = None, None
+    if cfg.base_checkpoint:
+        from facevae.data.dataset import FaceDataset
+        if cfg.latent_cache:
+            raise ValueError("base_checkpoint needs fresh latents; leave latent_cache empty")
+        base, bck = _load_model(cfg.base_checkpoint)
+        if bck["config"]["data"]["attributes"] != ck["config"]["data"]["attributes"]:
+            raise ValueError("base and spatial CVAE need the same attributes")
+        data, base_sha = ck["config"]["data"], file_sha256(cfg.base_checkpoint)
+        ds = FaceDataset(data["manifest"], "train", data["attributes"], limit=cfg.train_limit,
+                         cache=data.get("cache_images", False))
+        z_base = cache_posterior(base, ds, cfg.posterior_draws, cfg.seed + 7)["z"]  # same row order as cache["z"]
+        del ds
     z_all, y_all = cache["z"], (cache["y"] if model.cond_dim else None)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     run = Path(cfg.output_dir) / f"{cfg.name}-{stamp}-{uuid.uuid4().hex[:6]}"
@@ -78,8 +95,10 @@ def train_flow(cfg: FlowConfig) -> Path:
         from facevae.models.multiscale_energy import MultiscaleEnergy, denoising_loss
         net_cls, loss_fn = MultiscaleEnergy, denoising_loss
     else:
-        net_cls, loss_fn = VelocityNet, flow_matching_loss
-    net = net_cls(model.latent_dim, model.cond_dim, cfg.hidden, cfg.depth)
+        net_cls, loss_fn = make_field, flow_matching_loss
+    grid = ck["config"]["model"].get("latent_grid", 0)
+    net = net_cls(model.latent_dim, model.cond_dim, cfg.hidden, cfg.depth, grid, cfg.attention,
+                  base is not None)
     ema = EMA(net, cfg.ema_decay)
     opt = torch.optim.AdamW(net.parameters(), lr=cfg.lr, weight_decay=0.0)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, cfg.max_steps)
@@ -89,7 +108,13 @@ def train_flow(cfg: FlowConfig) -> Path:
     run_loss = 0.0
     for step in range(1, cfg.max_steps + 1):
         idx = torch.randint(0, n, (cfg.batch_size,), generator=g)
-        loss = loss_fn(net, z_all[idx], None if y_all is None else y_all[idx], cfg.p_uncond, g)
+        field = net
+        if base is not None:
+            from facevae.models.multiscale_energy import WithContext
+            with torch.no_grad():
+                field = WithContext(net, base.decode(z_base[idx], y_all[idx]))
+        loss = loss_fn(field, z_all[idx], None if y_all is None else y_all[idx], cfg.p_uncond, g,
+                       cfg.noise_shift)
         if not torch.isfinite(loss):
             raise FloatingPointError(f"non-finite flow loss at step {step}")
         opt.zero_grad(set_to_none=True)
@@ -108,16 +133,18 @@ def train_flow(cfg: FlowConfig) -> Path:
     prov = {"cvae_checkpoint": str(cfg.cvae_checkpoint), "cvae_sha256": ck_sha, "n": n,
             "latent_cache": cfg.latent_cache or None}
     torch.save({"velocity": ema.shadow, "velocity_raw": net.state_dict(), "config": dataclasses.asdict(cfg),
-                "latent_dim": model.latent_dim, "cond_dim": model.cond_dim, "cvae_sha256": ck_sha}, run / "flow.pt")
+                "latent_dim": model.latent_dim, "cond_dim": model.cond_dim, "latent_grid": grid, "base_sha256": base_sha, "cvae_sha256": ck_sha}, run / "flow.pt")
     (run / "run.json").write_text(json.dumps({"config": dataclasses.asdict(cfg), "provenance": prov}, indent=2))
     return run
 
 
-def load_flow(path, ema: bool = True) -> tuple[VelocityNet, dict]:
+def load_flow(path, ema: bool = True) -> tuple[torch.nn.Module, dict]:
     ck = torch.load(path, map_location="cpu", weights_only=True)
     if ck["config"].get("kind", "velocity") != "velocity":
         raise ValueError("this file holds an energy, not a velocity net")
-    net = VelocityNet(ck["latent_dim"], ck["cond_dim"], ck["config"]["hidden"], ck["config"]["depth"])
+    net = make_field(ck["latent_dim"], ck["cond_dim"], ck["config"]["hidden"], ck["config"]["depth"],
+                     ck.get("latent_grid", 0), ck["config"].get("attention", False),
+                     bool(ck["config"].get("base_checkpoint")))
     net.load_state_dict(ck["velocity"] if ema else ck["velocity_raw"])
     for p in net.parameters():
         p.requires_grad_(False)

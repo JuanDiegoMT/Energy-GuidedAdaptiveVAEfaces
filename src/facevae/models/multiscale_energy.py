@@ -17,27 +17,40 @@ import math
 import torch
 from torch import nn
 
-from facevae.models.flow import VelocityNet
+from facevae.models.flow import make_field, shift_noise
 
 THETA_MIN = 0.02
 
 
 class MultiscaleEnergy(nn.Module):
-    """e(z, theta, y) = <z, f(z, theta, y)>, f = MLP with the same size as the flow's velocity net. Returns [B]."""
+    """e(z, theta, y) = <z, f(z, theta, y)>, f = same net as the flow's velocity (MLP, or conv net if grid > 0). Returns [B]."""
 
-    def __init__(self, latent_dim: int, cond_dim: int = 0, hidden: int = 512, depth: int = 4):
+    def __init__(self, latent_dim: int, cond_dim: int = 0, hidden: int = 512, depth: int = 4, grid: int = 0,
+                 attn: bool = False, context: bool = False):
         super().__init__()
         self.cond_dim = cond_dim
-        self.f = VelocityNet(latent_dim, cond_dim, hidden, depth)
+        self.f = make_field(latent_dim, cond_dim, hidden, depth, grid, attn, context)
 
-    def forward(self, z, theta, y=None, keep=None):
-        return (z * self.f(z, theta * 2 / math.pi, y, keep)).sum(1)
+    def forward(self, z, theta, y=None, keep=None, ctx=None):
+        args = (z, theta * 2 / math.pi, y, keep)
+        return (z * (self.f(*args) if ctx is None else self.f(*args, ctx))).sum(1)
 
 
-def denoising_loss(net, z1, y, p_uncond: float = 0.1, generator=None):
+class WithContext:
+    """Fixes the coarse image of a batch, so losses and samplers can call net(z, t, y, keep) as usual.
+    Dropping y (guidance) keeps the context. Use one batch per wrapper (at most 1,000 rows when sampling)."""
+
+    def __init__(self, net, ctx):
+        self.net, self.ctx = net, ctx
+
+    def __call__(self, z, t, y=None, keep=None):
+        return self.net(z, t, y, keep, self.ctx)
+
+
+def denoising_loss(net, z1, y, p_uncond: float = 0.1, generator=None, shift: float = 1.0):
     b = z1.shape[0]
     eps = torch.randn(z1.shape, generator=generator)
-    theta = THETA_MIN + (math.pi / 2 - THETA_MIN) * torch.rand(b, generator=generator)
+    theta = THETA_MIN + (math.pi / 2 - THETA_MIN) * shift_noise(torch.rand(b, generator=generator), shift)
     a, s = theta.cos()[:, None], theta.sin()[:, None]
     z = (a * z1 + s * eps).requires_grad_(True)
     keep = (torch.rand(b, generator=generator) >= p_uncond).float() if y is not None else None

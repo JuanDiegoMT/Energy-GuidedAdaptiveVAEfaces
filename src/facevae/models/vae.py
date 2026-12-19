@@ -83,11 +83,12 @@ class Decoder(nn.Module):
 
 class VAE(nn.Module):
     def __init__(self, latent_dim: int = 64, channels: tuple[int, ...] = (32, 64, 128, 256), cond_dim: int = 0,
-                 decoder: nn.Module | None = None, dropout: float = 0.0, cond_every_layer: bool = False):
+                 decoder: nn.Module | None = None, dropout: float = 0.0, cond_every_layer: bool = False,
+                 encoder: nn.Module | None = None):
         super().__init__()
         self.latent_dim = latent_dim
         self.cond_dim = cond_dim
-        self.encoder = Encoder(latent_dim, tuple(channels), in_ch=3 + cond_dim)
+        self.encoder = encoder if encoder is not None else Encoder(latent_dim, tuple(channels), in_ch=3 + cond_dim)
         self.decoder = decoder if decoder is not None else Decoder(latent_dim, tuple(channels), cond_dim, dropout, cond_every_layer)
 
     def _check_y(self, y, batch: int):

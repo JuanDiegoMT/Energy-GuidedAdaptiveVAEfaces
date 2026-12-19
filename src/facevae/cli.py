@@ -200,7 +200,8 @@ def _evaluate(a):
     from facevae.evaluation.protocol import run_evaluation
     r = run_evaluation(a.checkpoint, a.classifier, a.split, a.n, a.seed, a.energy, a.langevin_steps, a.step_size,
                        flow_path=a.flow, flow_steps=a.flow_steps, guidance=a.guidance, flow_ema=not a.no_ema,
-                       ms_ebm_path=a.ms_ebm, mcmc=a.mcmc, mcmc_scale=a.mcmc_scale)
+                       ms_ebm_path=a.ms_ebm, mcmc=a.mcmc, mcmc_scale=a.mcmc_scale,
+                       base_checkpoint=a.base_checkpoint, base_prior=a.base_prior, base_guidance=a.base_guidance)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(r, indent=2))
     print(json.dumps({k: r[k] for k in ("fid", "recon", "seconds_per_image")}))
@@ -375,6 +376,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--flow-steps", type=int, default=100)
     s.add_argument("--guidance", type=float, default=1.0, help="classifier-free guidance weight (1 = none)")
     s.add_argument("--ms-ebm", default=None, help="flow.pt from train-ms-ebm; uses --flow-steps and --guidance")
+    s.add_argument("--base-checkpoint", default=None, help="two-level model: vector CVAE that draws the coarse image")
+    s.add_argument("--base-prior", default=None, help="multi-scale EBM (flow.pt) of the vector CVAE")
+    s.add_argument("--base-guidance", type=float, default=3.0)
     s.add_argument("--mcmc", type=int, default=0, help="MALA steps per noise level (ms-ebm only)")
     s.add_argument("--mcmc-scale", type=float, default=0.2)
     s.add_argument("--no-ema", action="store_true", help="use raw flow weights, not EMA")

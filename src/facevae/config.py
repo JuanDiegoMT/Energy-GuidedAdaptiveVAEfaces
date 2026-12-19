@@ -23,6 +23,7 @@ class DataConfig:
 @dataclass
 class ModelConfig:
     latent_dim: int = 64
+    latent_grid: int = 0  # 0 = one vector; G = spatial latent [latent_dim/G^2, G, G], stored flat
     channels: list = field(default_factory=lambda: [32, 64, 128, 256])
     conditional: bool = False  # CVAE: y = data.attributes feeds encoder and decoder
     decoder: str = "plain"  # plain | routed (Stage 5A)
@@ -112,6 +113,11 @@ def validate_config(cfg: Config) -> None:
         raise ValueError("loss.beta must be >= 0 and loss.obs_std > 0")
     if len(cfg.model.channels) != 4:
         raise ValueError("model.channels needs 4 entries")
+    if cfg.model.latent_grid:
+        from facevae.models.spatial import grid_channels
+        grid_channels(cfg.model.latent_dim, cfg.model.latent_grid)
+        if cfg.model.decoder != "plain" or cfg.model.dropout or cfg.model.cond_every_layer:
+            raise ValueError("latent_grid supports only the plain decoder without dropout / cond_every_layer")
     if cfg.model.decoder not in ("plain", "routed"):
         raise ValueError("model.decoder must be plain or routed")
     if cfg.model.decoder == "routed" and cfg.model.n_experts < 1:
