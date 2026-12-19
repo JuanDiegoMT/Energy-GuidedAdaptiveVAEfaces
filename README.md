@@ -50,3 +50,7 @@ python -m facevae.cli train --config configs/baseline.yaml
 Schema v1 ([checkpoint.py](src/facevae/training/checkpoint.py)): model, optimizer, config, step, epoch,
 batch-in-epoch, torch/python/CUDA RNG states, manifest SHA-256. Loaded with `weights_only=True`.
 Resume refuses a different model/loss config or a different manifest. Resume is exact on CPU (tested).
+
+## Demo
+`scripts/demo.sh [seed]` draws new faces, label control and reconstructions with the saved seed-0 models (about 30 s on CPU).
+It writes PNGs to `artifacts/demo/` and opens them. It needs the trained runs in `artifacts/runs/` (not in Git; see `docs/RESULTS.md`).
