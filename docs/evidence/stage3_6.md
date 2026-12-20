@@ -301,3 +301,13 @@ Priors on the 16×16×4 latent (val; vector multi-scale EBM = 83.3):
   had no saved state. Training now saves `resume.pt` every 100 steps and continues exactly.
 - The decoder fine-tune was not applied to the spatial CVAE.
 - Test, seed 0, two levels with flow detail (w = 1, the only value tried): FID 67.3, joint acc 0.77, glasses flip 0.86 (vector EBM, seed 0: 85.3).
+
+### Detail EBM, seed 0, and a memory fix (2026-12-20)
+- Detail level as an EBM, 10,000 steps (≈ 4 h), seed 0, val, w = 1: **FID 55.4** (flow detail, 5,000 steps: 65.1).
+  Different prior and different step count, so this is not a clean EBM-vs-flow comparison.
+- The evaluation with w = 2 was killed by the kernel OOM killer (4 GB RAM + 2 GB swap). Cause: guidance runs the
+  net twice with gradients, in batches of 500. Fix: `protocol.BATCH = 100` for sampling and decoding.
+  Test first: `test_small_batches_bound_ram_and_keep_the_samples` RED (no `BATCH`), then GREEN; suite 98 passed.
+  Every sample is independent of its batch, so results do not change. Peak after the fix: 1.6 GB, no swap.
+- New `scripts/run_cascade_seeds.sh "<seeds>" <split> <steps> <kind:w ...>`: spatial CVAE + detail level + evaluation
+  for several seeds, one job at a time, resumable.

@@ -1,6 +1,6 @@
 # Project state
 
-Updated: 2026-12-18.
+Updated: 2026-12-20.
 
 ## Milestone
 Stages 0–6, seeds, SOTA comparison, flow prior, perceptual loss and multi-scale EBM are finished (3 seeds: FID 84.4).
@@ -8,12 +8,13 @@ Stages 0–6, seeds, SOTA comparison, flow prior, perceptual loss and multi-scal
 Details: `docs/evidence/stage1_2_real.md`, `docs/evidence/stage3_6.md` (last section), `docs/sota_comparison.md`. Lessons: `docs/lecciones/`.
 
 ### Resume here
-1. Detail level as an EBM, seed 0 (≈ 4 h training + ≈ 30 min evaluation). Same command to start or to continue after a cut:
-   `FACEVAE_THREADS=4 scripts/run_cascade.sh 0 val 10000 ebm:1 ebm:2`
-2. Choose w on val. Then one test run: `scripts/run_cascade.sh 0 test 10000 ebm:<w>`.
-3. Seeds 1 and 2 (≈ 6.5 h each): `python -m facevae.cli train --config configs/cvae_spatial.yaml --set train.seed=<S>
-   --set name=cvae_spatial_s<S>` (≈ 2 h; continue with `--resume <run>/checkpoint.pt`, saved every 1,000 steps), then step 1 with seed S.
-4. Grid: `scripts/compare_cascade.py`. Update RESULTS.md, commit locally, owner pushes.
+Seed 0, detail EBM (10,000 steps): val FID 55.4 with w = 1 (flow detail: 65.1). w = 2: see `artifacts/eval/`.
+1. Seeds 1 and 2, val (≈ 6.75 h each: spatial CVAE ≈ 2 h, detail EBM ≈ 4 h, 2 evaluations ≈ 45 min).
+   Same command to start or to continue after a cut (CVAE resumes from checkpoint.pt, EBM from resume.pt):
+   `FACEVAE_THREADS=4 scripts/run_cascade_seeds.sh "1 2" val 10000 ebm:1 ebm:2`
+   2026-12-20: a 3 h budget ran it as systemd unit `ebm-queue`; it stops at 18:25 during seed 1.
+2. Choose w on val (mean of 3 seeds). Then one test run per seed: `scripts/run_cascade.sh <S> test 10000 ebm:<w>`.
+3. Grid: `scripts/compare_cascade.py`. Update RESULTS.md, commit locally, owner pushes.
 
 ## Environment (verified)
 Fedora PC · i5-1135G7 (4 cores / 8 threads) · 7.5 GB RAM · no GPU · Python 3.13 venv `.venv`
@@ -26,7 +27,7 @@ CelebA labels/identities (HF mirror), identity-disjoint split 24,184 / 2,955 / 2
 removed. Decision: `docs/decisions/0003-data-source-and-dedupe.md`.
 
 ## Verified commands
-- `.venv/bin/python -m pytest -q` → 97 passed, ≈ 30 s.
+- `.venv/bin/python -m pytest -q` → 98 passed, ≈ 25 s.
 - Train: `python -m facevae.cli train --config configs/<beta1|beta2|beta4|cvae|cvae_routed|cvae_wide|cvae_dropout>.yaml`
   (3,000 steps ≈ 10–12 min alone on this CPU).
 - EBM: `train-ebm --config configs/ebm.yaml --set cvae_checkpoint=<cvae run>/checkpoint.pt` (≈ 3 min, 2 threads).
@@ -55,6 +56,8 @@ Negative results: adaptive routing, σ = 0.05, y at every layer, VGG16 perceptua
 ## Resource rules (learned)
 - Keep peak RAM < 5.5 GB: one heavy job at a time; images as uint8; `torch.no_grad()` in every inference loop.
 - `FACEVAE_THREADS=<n>` when two jobs share the CPU.
+- Sampling with guidance w != 1 keeps two gradient graphs: batches of 500 were killed by the OOM killer (4 GB + 2 GB swap).
+  `protocol.BATCH = 100` now: peak 1.6 GB, same samples.
 
 ## Optional next ideas (not started)
 1. Decoder fine-tune (lower learning rate) on the spatial CVAE.

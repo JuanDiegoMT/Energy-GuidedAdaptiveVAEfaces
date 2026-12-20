@@ -23,6 +23,8 @@ from facevae.evaluation.classifier import attribute_metrics, load_classifier, pr
 from facevae.evaluation.diagnostics import evaluate, high_frequency_energy
 from facevae.evaluation.fid import fid_from_features, inception_features
 
+BATCH = 100  # images per sampling / decoding batch. Bounds RAM only: every sample is independent of its batch.
+
 
 def generate(model, z0, y, energy=None, steps: int = 0, step_size: float = 0.01, generator=None, flow=None):
     """flow: optional (VelocityNet, ode_steps, guidance) or a callable (z0, y) -> z; applied before decoding."""
@@ -35,8 +37,8 @@ def generate(model, z0, y, energy=None, steps: int = 0, step_size: float = 0.01,
         z0, _ = langevin(lambda z, yy: total_potential(energy, z, yy), z0, y, steps, step_size,
                          generator=generator, record=False)
     with torch.no_grad():
-        return torch.cat([model.decode(z0[i:i + 500], None if y is None else y[i:i + 500])
-                          for i in range(0, len(z0), 500)])
+        return torch.cat([model.decode(z0[i:i + BATCH], None if y is None else y[i:i + BATCH])
+                          for i in range(0, len(z0), BATCH)])
 
 
 def multiscale_prior(net, steps=100, guidance=1.0, mcmc=0, step_scale=0.2, seed=0):
@@ -69,8 +71,8 @@ def cascade_prior(fine_path, base_checkpoint, base_prior, steps=100, guidance=1.
         zb = torch.randn(len(z0), base.latent_dim, generator=torch.Generator().manual_seed(seed + 101))
         prior.coarse = generate(base, zb, y, flow=multiscale_prior(bnet, 100, base_guidance))
         out = []
-        for i in range(0, len(z0), 500):
-            f, zz, yy = WithContext(net, prior.coarse[i:i + 500]), z0[i:i + 500], y[i:i + 500]
+        for i in range(0, len(z0), BATCH):
+            f, zz, yy = WithContext(net, prior.coarse[i:i + BATCH]), z0[i:i + BATCH], y[i:i + BATCH]
             out.append(sample_multiscale(f, zz, yy, steps, guidance)[0] if energy
                        else sample_flow(f, zz, yy, steps, guidance))
         return torch.cat(out)
