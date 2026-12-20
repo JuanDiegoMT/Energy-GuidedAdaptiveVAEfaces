@@ -31,11 +31,12 @@ Level 1: the model above draws a coarse face. Level 2: a 16×16×4 latent adds d
 |---|---|---|---|---|
 | multi-scale EBM, vector latent (model above) | 83.3 | 85.3 | 0.80 | 0.84 |
 | **two levels, detail = flow, 5,000 steps** | **65.1** | **67.3** | 0.77 | 0.86 |
-| two levels, detail = EBM, 10,000 steps, w = 1 | 55.4 | not run | — | — |
-| two levels, detail = EBM, w = 2 | running | — | — | — |
+| two levels, detail = EBM, 10,000 steps, w = 1 (val labels: joint 0.83, glasses flip 0.90) | 55.4 | not run | — | — |
+| **two levels, detail = EBM, w = 2** (val labels: joint 0.85, glasses flip 0.92) | **55.4** | not run | — | — |
 | decoder limit (latents of real faces): vector → spatial | 80.4 → 37.7 | — | — | — |
 
-Faces are sharper and most are well formed; some have defects. Sampling takes ≈ 0.1 s per image (0.004 s before).
+Faces are sharper and most are well formed; some have defects. Sampling takes ≈ 0.1 s per image with flow detail and 0.2–0.3 s with EBM detail (0.004 s before).
+EBM detail, w = 1 vs 2: same FID (55.40 vs 55.35); w = 2 gives slightly better label control.
 One seed only, so this is not yet the official best model. Seeds 1 and 2 (val, w = 1 and 2) are running in a 3 h budget
 (2026-12-20) that is too short for both (≈ 6.75 h per seed); the queue resumes with the same command. Grid: `artifacts/samples_cascade_flow_s0.png`.
 How to continue: `PROJECT_STATE.md`, "Resume here".

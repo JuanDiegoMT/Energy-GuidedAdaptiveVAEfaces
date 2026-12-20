@@ -8,7 +8,8 @@ Stages 0–6, seeds, SOTA comparison, flow prior, perceptual loss and multi-scal
 Details: `docs/evidence/stage1_2_real.md`, `docs/evidence/stage3_6.md` (last section), `docs/sota_comparison.md`. Lessons: `docs/lecciones/`.
 
 ### Resume here
-Seed 0, detail EBM (10,000 steps): val FID 55.4 with w = 1 (flow detail: 65.1). w = 2: see `artifacts/eval/`.
+Seed 0, detail EBM (10,000 steps): val FID 55.4 with w = 1 and 55.4 with w = 2
+(joint label acc 0.83 vs 0.85; flow detail: 65.1).
 1. Seeds 1 and 2, val (≈ 6.75 h each: spatial CVAE ≈ 2 h, detail EBM ≈ 4 h, 2 evaluations ≈ 45 min).
    Same command to start or to continue after a cut (CVAE resumes from checkpoint.pt, EBM from resume.pt):
    `FACEVAE_THREADS=4 scripts/run_cascade_seeds.sh "1 2" val 10000 ebm:1 ebm:2`

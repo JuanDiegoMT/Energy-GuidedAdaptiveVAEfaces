@@ -308,6 +308,9 @@ Priors on the 16×16×4 latent (val; vector multi-scale EBM = 83.3):
 - The evaluation with w = 2 was killed by the kernel OOM killer (4 GB RAM + 2 GB swap). Cause: guidance runs the
   net twice with gradients, in batches of 500. Fix: `protocol.BATCH = 100` for sampling and decoding.
   Test first: `test_small_batches_bound_ram_and_keep_the_samples` RED (no `BATCH`), then GREEN; suite 98 passed.
-  Every sample is independent of its batch, so results do not change. Peak after the fix: 1.6 GB, no swap.
+  Every sample is independent of its batch, so results do not change (w = 1 re-run: same FID). Peak after the fix:
+  1.6 GB RAM + 0.6 GB swap (other apps were open).
+- Seed 0, val, EBM detail: w = 1 → FID 55.40, joint acc 0.83, flips Smiling / glasses / Young 0.91 / 0.90 / 0.76;
+  w = 2 → FID 55.35, joint acc 0.85, flips 0.93 / 0.92 / 0.79, glasses unintended change 0.29 → 0.26. 0.33 s per image.
 - New `scripts/run_cascade_seeds.sh "<seeds>" <split> <steps> <kind:w ...>`: spatial CVAE + detail level + evaluation
   for several seeds, one job at a time, resumable.
