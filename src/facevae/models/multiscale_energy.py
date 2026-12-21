@@ -94,8 +94,12 @@ def mala(net, z, y, theta, steps: int, step_scale: float, guidance: float, gener
 
 
 def sample_multiscale(net, z0, y=None, steps: int = 100, guidance: float = 1.0, mcmc: int = 0,
-                      step_scale: float = 0.2, seed: int = 0):
-    """z0 ~ N(0, I) -> prior sample. Chunks of 1000 bound RAM. Returns (z, {"accept": mean MALA acceptance})."""
+                      step_scale: float = 0.2, seed: int = 0, solver: str = "euler"):
+    """z0 ~ N(0, I) -> prior sample. Chunks of 1000 bound RAM. Returns (z, {"accept": mean MALA acceptance}).
+    solver: "euler" (DDIM-like rotation, 1 net call per level, 1st order) or "heun" (2nd order, EDM sampler:
+    Euler predictor, then the mean of the gradients at both ends of the level; 2 calls per level)."""
+    if solver not in ("euler", "heun"):
+        raise ValueError(f"solver must be euler or heun, not {solver}")
     g = torch.Generator().manual_seed(seed)
     grid = torch.linspace(math.pi / 2, THETA_MIN, steps + 1)
     out, accs = [], []
@@ -104,7 +108,11 @@ def sample_multiscale(net, z0, y=None, steps: int = 100, guidance: float = 1.0, 
         for k in range(steps):
             _, v = potential(net, z, yy, grid[k], guidance)
             d = grid[k] - grid[k + 1]
-            z = d.cos() * z - d.sin() * v
+            if solver == "heun":  # plain trapezoid rule on dz/dtheta = v (the rotation below is only 1st order)
+                _, v2 = potential(net, (z - d * v).detach(), yy, grid[k + 1], guidance)
+                z = (z - d * (v + v2) / 2).detach()
+            else:
+                z = (d.cos() * z - d.sin() * v).detach()
             if mcmc:
                 z, acc = mala(net, z, yy, grid[k + 1], mcmc, step_scale, guidance, g)
                 accs.append(acc)

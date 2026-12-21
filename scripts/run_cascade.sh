@@ -2,9 +2,12 @@
 # Two-level latent model, seed S: vector EBM -> coarse image -> spatial latent -> image.
 # usage: scripts/run_cascade.sh <seed> <split> <steps> <kind:w ...>   kind = flow | ebm, w = guidance of the fine level
 # If a training was cut, run the same command again: it continues from resume.pt (saved every 100 steps).
+# Sampler of the fine level (optional): SOLVER=euler|heun, FLOW_STEPS=<n> (default euler, 50; other values get a suffix).
 set -e
 S=$1; SPLIT=$2; STEPS=$3; shift 3
 PY=.venv/bin/python
+SOLVER=${SOLVER:-euler}; FS=${FLOW_STEPS:-50}
+[ "$SOLVER$FS" = euler50 ] && SFX= || SFX=_${SOLVER}$FS
 C=$(ls -d artifacts/runs/cvae_spatial_s$S-*)/checkpoint.pt
 B=$(ls -d artifacts/runs/decft_s${S}_n2000_p0-*)/checkpoint.pt
 BP=$(ls -d artifacts/runs/ms_ebm_s$S-*)/flow.pt
@@ -15,5 +18,5 @@ for X in "$@"; do
     --set cvae_checkpoint=$C --set base_checkpoint=$B --set kind=$KIND --set seed=$S --set name=$N --set max_steps=$STEPS \
     --set ckpt_every=100 --set resume=$(ls artifacts/runs/$N-*/resume.pt 2>/dev/null || echo '""')
   $PY -m facevae.cli evaluate $C --classifier artifacts/classifier/classifier.pt --split $SPLIT $OPT $(ls artifacts/runs/$N-*/flow.pt) \
-    --base-checkpoint $B --base-prior $BP --base-guidance 3 --flow-steps 50 --guidance $W --out artifacts/eval/${SPLIT}_${N}_w$W.json
+    --base-checkpoint $B --base-prior $BP --base-guidance 3 --flow-steps $FS --guidance $W --solver $SOLVER --out artifacts/eval/${SPLIT}_${N}_w$W$SFX.json
 done

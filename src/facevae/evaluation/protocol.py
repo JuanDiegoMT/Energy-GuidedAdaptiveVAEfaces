@@ -52,9 +52,10 @@ def multiscale_prior(net, steps=100, guidance=1.0, mcmc=0, step_scale=0.2, seed=
     return prior
 
 
-def cascade_prior(fine_path, base_checkpoint, base_prior, steps=100, guidance=1.0, base_guidance=3.0, seed=0):
+def cascade_prior(fine_path, base_checkpoint, base_prior, steps=100, guidance=1.0, base_guidance=3.0, seed=0,
+                  solver="euler"):
     """Two-level prior: noise -> vector latent (multi-scale EBM) -> coarse image -> spatial latent given that image.
-    The coarse noise has a fixed seed, so flip sweeps compare the same coarse noise."""
+    The coarse noise has a fixed seed, so flip sweeps compare the same coarse noise. solver: fine EBM level only."""
     from facevae.cli import _load_model
     from facevae.models.flow import sample_flow
     from facevae.models.multiscale_energy import WithContext, sample_multiscale
@@ -73,7 +74,7 @@ def cascade_prior(fine_path, base_checkpoint, base_prior, steps=100, guidance=1.
         out = []
         for i in range(0, len(z0), BATCH):
             f, zz, yy = WithContext(net, prior.coarse[i:i + BATCH]), z0[i:i + BATCH], y[i:i + BATCH]
-            out.append(sample_multiscale(f, zz, yy, steps, guidance)[0] if energy
+            out.append(sample_multiscale(f, zz, yy, steps, guidance, solver=solver)[0] if energy
                        else sample_flow(f, zz, yy, steps, guidance))
         return torch.cat(out)
     prior.info = {}
@@ -121,7 +122,7 @@ def flip_sweeps(model, clf, z, y_base, names, energy=None, steps=0, step_size=0.
 def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_path=None, langevin_steps=0,
                    step_size=0.01, cache_dir="artifacts/eval_cache", n_sweep=500, flow_path=None, flow_steps=100,
                    guidance=1.0, flow_ema=True, ms_ebm_path=None, mcmc=0, mcmc_scale=0.2,
-                   base_checkpoint=None, base_prior=None, base_guidance=3.0) -> dict:
+                   base_checkpoint=None, base_prior=None, base_guidance=3.0, solver="euler") -> dict:
     from facevae.cli import _load_model
     model, ck = _load_model(checkpoint)
     data = ck["config"]["data"]
@@ -135,11 +136,11 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
     flow = None
     if base_checkpoint:
         fine = ms_ebm_path or flow_path
-        flow = cascade_prior(fine, base_checkpoint, base_prior, flow_steps, guidance, base_guidance, seed)
+        flow = cascade_prior(fine, base_checkpoint, base_prior, flow_steps, guidance, base_guidance, seed, solver)
         check_flow_matches({"cvae_sha256": flow.fine_sha}, checkpoint, ck)
         ms_ebm_path = flow_path = None
         res_prior = {"fine_prior": str(fine), "base_checkpoint": str(base_checkpoint), "base_prior": str(base_prior),
-                     "base_guidance": base_guidance}
+                     "base_guidance": base_guidance, "solver": solver}
     if ms_ebm_path:
         if flow_path or energy_path:
             raise ValueError("use one prior: --ms-ebm, --flow or --energy")

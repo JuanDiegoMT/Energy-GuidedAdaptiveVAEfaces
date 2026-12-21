@@ -101,3 +101,17 @@ def test_pipeline(tmp_path):
     a, b = (generate(model, z, y, flow=prior) for _ in range(2))
     assert a.shape == (4, 3, 64, 64)
     torch.testing.assert_close(a, b)  # same noise every call: flip sweeps stay matched
+
+
+def test_heun_is_more_accurate_than_euler_with_few_steps():
+    """Heun (2nd order, EDM sampler) with 10 levels is closer to a 1,000-level reference than Euler with 10 levels."""
+    from facevae.models.multiscale_energy import sample_multiscale
+    net = _Gauss(0.25)
+    z0 = torch.randn(4000, 2, generator=torch.Generator().manual_seed(0))
+    ref, _ = sample_multiscale(net, z0, None, steps=1000)
+    euler, _ = sample_multiscale(net, z0, None, steps=10)
+    heun, _ = sample_multiscale(net, z0, None, steps=10, solver="heun")
+    e_euler, e_heun = (euler - ref).abs().mean().item(), (heun - ref).abs().mean().item()
+    assert e_heun < 0.5 * e_euler, (e_heun, e_euler)
+    with pytest.raises(ValueError):
+        sample_multiscale(net, z0, None, steps=2, solver="rk4")
