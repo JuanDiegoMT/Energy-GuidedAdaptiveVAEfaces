@@ -317,3 +317,17 @@ Priors on the 16×16×4 latent (val; vector multi-scale EBM = 83.3):
 - 3 seeds, val, EBM detail (2026-12-21): w = 1 → FID 54.5 ± 0.8 (55.40, 54.14, 53.98), joint acc 0.83;
   w = 2 → 54.4 ± 0.8 (55.35, 54.15, 53.73), joint acc 0.85. Seeds 1 and 2 ran with `scripts/run_cascade_seeds.sh`
   (seed 1 stopped at step 3,000 by a time limit and resumed exactly). Peak RAM 2.4 GB. Test split not run.
+
+### Sampler of the detail EBM: Euler vs Heun (2026-12-21, negative result)
+Idea from EDM (Karras et al., 2022): a 2nd-order Heun solver needs fewer steps. New `--solver heun` (test first:
+`test_heun_is_more_accurate_than_euler_with_few_steps`; a first version that averaged the gradients inside the
+rotation step stayed 1st order and failed; the trapezoid rule is 2nd order, error ÷4 per doubling). Seed 0, val, w = 2,
+same noise for every row:
+| solver, steps | net calls | FID ↓ | joint acc | s / image |
+|---|---|---|---|---|
+| **Euler (rotation), 50 (current)** | 50 | **55.35** | 0.85 | 0.33 |
+| Euler, 100 | 100 | 56.11 | 0.84 | 0.57 |
+| Heun, 25 | 50 | 57.03 | 0.84 | 0.31 |
+| Heun, 50 | 100 | 56.97 | 0.84 | 0.59 |
+- A more exact solution of the ODE gives a slightly worse FID (+0.8 to +1.7). The sampler error is not the limit; the
+  learned energy is. Euler with 50 steps stays. Seeds 1 and 2 were not run (no gain on seed 0).

@@ -35,6 +35,7 @@ Level 1: the model above draws a coarse face. Level 2: a 16×16×4 latent adds d
 
 - w does not change the FID (difference 0.1, much smaller than the seed sd). w = 2 controls the labels a little better.
 - Summary file: `artifacts/eval/cascade_ebm_val_seeds_summary.json`.
+- A 2nd-order Heun sampler or 100 steps did not help (seed 0: FID 56.1–57.0 vs 55.4). Details: `docs/evidence/stage3_6.md`.
 
 Seed 0 only, for comparison with the other priors:
 | seed 0 | FID val ↓ | FID test ↓ | joint label accuracy (test) | glasses flip (test) |
@@ -57,7 +58,8 @@ How to continue: `PROJECT_STATE.md`, "Resume here".
 - **The decoder is now the limit.** Latents of real faces give FID 82.5 with this decoder; our prior gives 84.4.
   A better latent prior can gain only about 2 points.
 - **Did not work:** adaptive routing (no gain over one decoder; a wide decoder of equal size is better), σ = 0.05,
-  labels at every decoder layer, VGG16 perceptual loss (sharper images, but worse FID).
+  labels at every decoder layer, VGG16 perceptual loss (sharper images, but worse FID), a Heun sampler or more
+  sampling steps for the detail EBM.
 
 ## Limits
 - **Images are still blurry.** Laplacian energy is 0.003; real test faces have 0.028. One 64-D vector cannot store

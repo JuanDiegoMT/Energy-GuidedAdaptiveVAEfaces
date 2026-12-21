@@ -10,6 +10,9 @@ Details: `docs/evidence/stage1_2_real.md`, `docs/evidence/stage3_6.md` (last sec
 ### Resume here
 Detail EBM (10,000 steps), val, 3 seeds: w = 1 → 54.5 ± 0.8, w = 2 → 54.4 ± 0.8 (joint label acc 0.83 vs 0.85).
 Summary: `artifacts/eval/cascade_ebm_val_seeds_summary.json`. Script for new seeds: `scripts/run_cascade_seeds.sh`.
+Heun sampler / 100 steps: no gain (seed 0, val: 56.1–57.0 vs 55.4); keep Euler, 50 steps.
+Next FID ideas from the web (owner's list of 5, 2026-12-21): autoguidance, longer/bigger detail EBM,
+LPIPS + PatchGAN decoder, DiffuseVAE-style pixel refiner (GPU).
 1. Choose w (suggestion: w = 2, same FID, better label control). Then one test run per seed (≈ 25 min each):
    `FACEVAE_THREADS=4 scripts/run_cascade.sh <S> test 10000 ebm:2`.
 2. Grid: `scripts/compare_cascade.py`. Update RESULTS.md main table if test confirms. Commit locally, owner pushes.
@@ -25,7 +28,7 @@ CelebA labels/identities (HF mirror), identity-disjoint split 24,184 / 2,955 / 2
 removed. Decision: `docs/decisions/0003-data-source-and-dedupe.md`.
 
 ## Verified commands
-- `.venv/bin/python -m pytest -q` → 97 passed, ≈ 20 s.
+- `.venv/bin/python -m pytest -q` → 98 passed, ≈ 20 s.
 - Train: `python -m facevae.cli train --config configs/<beta1|beta2|beta4|cvae|cvae_routed|cvae_wide|cvae_dropout>.yaml`
   (3,000 steps ≈ 10–12 min alone on this CPU).
 - EBM: `train-ebm --config configs/ebm.yaml --set cvae_checkpoint=<cvae run>/checkpoint.pt` (≈ 3 min, 2 threads).
