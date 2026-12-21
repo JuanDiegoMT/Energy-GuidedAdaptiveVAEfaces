@@ -13,7 +13,8 @@ Seed 0, detail EBM (10,000 steps): val FID 55.4 with w = 1 and 55.4 with w = 2
 1. Seeds 1 and 2, val (≈ 6.75 h each: spatial CVAE ≈ 2 h, detail EBM ≈ 4 h, 2 evaluations ≈ 45 min).
    Same command to start or to continue after a cut (CVAE resumes from checkpoint.pt, EBM from resume.pt):
    `FACEVAE_THREADS=4 scripts/run_cascade_seeds.sh "1 2" val 10000 ebm:1 ebm:2`
-   2026-12-20: a 3 h budget ran it as systemd unit `ebm-queue`; it stops at 18:25 during seed 1.
+   2026-12-20 19:00 (owner's time limit): seed 1 spatial CVAE finished (6,000 steps); seed 1 detail EBM stopped at
+   step 3,000 of 10,000 (`resume.pt` saved). Left: seed 1 ≈ 3 h + 50 min evaluation, seed 2 ≈ 7 h.
 2. Choose w on val (mean of 3 seeds). Then one test run per seed: `scripts/run_cascade.sh <S> test 10000 ebm:<w>`.
 3. Grid: `scripts/compare_cascade.py`. Update RESULTS.md, commit locally, owner pushes.
 

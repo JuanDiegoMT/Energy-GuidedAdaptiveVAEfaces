@@ -37,8 +37,8 @@ Level 1: the model above draws a coarse face. Level 2: a 16×16×4 latent adds d
 
 Faces are sharper and most are well formed; some have defects. Sampling takes ≈ 0.1 s per image with flow detail and 0.2–0.3 s with EBM detail (0.004 s before).
 EBM detail, w = 1 vs 2: same FID (55.40 vs 55.35); w = 2 gives slightly better label control.
-One seed only, so this is not yet the official best model. Seeds 1 and 2 (val, w = 1 and 2) are running in a 3 h budget
-(2026-12-20) that is too short for both (≈ 6.75 h per seed); the queue resumes with the same command. Grid: `artifacts/samples_cascade_flow_s0.png`.
+One seed only, so this is not yet the official best model. Seeds 1 and 2 (val, w = 1 and 2) are not finished: on 2026-12-20
+seed 1 stopped at step 3,000 of 10,000 of its detail EBM (time limit). The same command continues it (`PROJECT_STATE.md`). Grid: `artifacts/samples_cascade_flow_s0.png`.
 How to continue: `PROJECT_STATE.md`, "Resume here".
 
 ## What worked and what did not
