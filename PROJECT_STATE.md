@@ -1,21 +1,18 @@
 # Project state
 
-Updated: 2026-12-20.
+Updated: 2026-12-21.
 
 ## Milestone
 Stages 0–6, seeds, SOTA comparison, flow prior, perceptual loss and multi-scale EBM are finished (3 seeds: FID 84.4).
-**In progress: two-level latent model (spatial latent, sharper faces), seed 0 only.** Read `docs/RESULTS.md` first.
+**In progress: two-level latent model (spatial latent, sharper faces). Detail EBM, val, 3 seeds: FID 54.4 ± 0.8 (w = 2).** Read `docs/RESULTS.md` first.
 Details: `docs/evidence/stage1_2_real.md`, `docs/evidence/stage3_6.md` (last section), `docs/sota_comparison.md`. Lessons: `docs/lecciones/`.
 
 ### Resume here
-Seed 0, detail EBM (10,000 steps): val FID 55.4 with w = 1 and 55.4 with w = 2
-(joint label acc 0.83 vs 0.85; flow detail: 65.1).
-1. Seeds 1 and 2, val (≈ 6.75 h each: spatial CVAE ≈ 2 h, detail EBM ≈ 4 h, 2 evaluations ≈ 45 min).
-   Same command to start or to continue after a cut (CVAE resumes from checkpoint.pt, EBM from resume.pt):
-   `FACEVAE_THREADS=4 scripts/run_cascade_seeds.sh "1 2" val 10000 ebm:1 ebm:2`
-   Seed 1 done (val FID 54.1 w = 1, 54.2 w = 2). Seed 2 running since 2026-12-21 00:13 (unit `ebm-queue2`).
-2. Choose w on val (mean of 3 seeds). Then one test run per seed: `scripts/run_cascade.sh <S> test 10000 ebm:<w>`.
-3. Grid: `scripts/compare_cascade.py`. Update RESULTS.md, commit locally, owner pushes.
+Detail EBM (10,000 steps), val, 3 seeds: w = 1 → 54.5 ± 0.8, w = 2 → 54.4 ± 0.8 (joint label acc 0.83 vs 0.85).
+Summary: `artifacts/eval/cascade_ebm_val_seeds_summary.json`. Script for new seeds: `scripts/run_cascade_seeds.sh`.
+1. Choose w (suggestion: w = 2, same FID, better label control). Then one test run per seed (≈ 25 min each):
+   `FACEVAE_THREADS=4 scripts/run_cascade.sh <S> test 10000 ebm:2`.
+2. Grid: `scripts/compare_cascade.py`. Update RESULTS.md main table if test confirms. Commit locally, owner pushes.
 
 ## Environment (verified)
 Fedora PC · i5-1135G7 (4 cores / 8 threads) · 7.5 GB RAM · no GPU · Python 3.13 venv `.venv`

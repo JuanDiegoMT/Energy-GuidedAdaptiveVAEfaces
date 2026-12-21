@@ -314,3 +314,6 @@ Priors on the 16×16×4 latent (val; vector multi-scale EBM = 83.3):
   w = 2 → FID 55.35, joint acc 0.85, flips 0.93 / 0.92 / 0.79, glasses unintended change 0.29 → 0.26. 0.33 s per image.
 - New `scripts/run_cascade_seeds.sh "<seeds>" <split> <steps> <kind:w ...>`: spatial CVAE + detail level + evaluation
   for several seeds, one job at a time, resumable.
+- 3 seeds, val, EBM detail (2026-12-21): w = 1 → FID 54.5 ± 0.8 (55.40, 54.14, 53.98), joint acc 0.83;
+  w = 2 → 54.4 ± 0.8 (55.35, 54.15, 53.73), joint acc 0.85. Seeds 1 and 2 ran with `scripts/run_cascade_seeds.sh`
+  (seed 1 stopped at step 3,000 by a time limit and resumed exactly). Peak RAM 2.4 GB. Test split not run.

@@ -24,20 +24,30 @@ A flow-matching prior (`configs/flow.yaml`) gives the **same quality** (84.9 vs 
 
 Full ablations: `docs/evidence/stage3_6.md`. Published models: `docs/sota_comparison.md`.
 
-## In progress: two-level model with a spatial latent (seed 0 only, not final)
+## In progress: two-level model with a spatial latent (val done with 3 seeds; test not run)
 Level 1: the model above draws a coarse face. Level 2: a 16×16×4 latent adds detail, given that face.
 
+**Detail level = EBM, 10,000 steps, val split, 3 seeds (mean ± sd):**
+| guidance w | FID val ↓ (seeds 0, 1, 2) | joint label accuracy ↑ | glasses flip ↑ | glasses: other label changes ↓ | s / image |
+|---|---|---|---|---|---|
+| 1 | 54.5 ± 0.8 (55.4, 54.1, 54.0) | 0.83 ± 0.00 | 0.90 | 0.30 | 0.17 |
+| **2** | **54.4 ± 0.8** (55.4, 54.2, 53.7) | **0.85 ± 0.01** | 0.91 | 0.27 | 0.31 |
+
+- w does not change the FID (difference 0.1, much smaller than the seed sd). w = 2 controls the labels a little better.
+- Summary file: `artifacts/eval/cascade_ebm_val_seeds_summary.json`.
+
+Seed 0 only, for comparison with the other priors:
 | seed 0 | FID val ↓ | FID test ↓ | joint label accuracy (test) | glasses flip (test) |
 |---|---|---|---|---|
 | multi-scale EBM, vector latent (model above) | 83.3 | 85.3 | 0.80 | 0.84 |
-| **two levels, detail = flow, 5,000 steps** | **65.1** | **67.3** | 0.77 | 0.86 |
-| two levels, detail = EBM, 10,000 steps, w = 1 (val labels: joint 0.83, glasses flip 0.90) | 55.4 | not run | — | — |
-| **two levels, detail = EBM, w = 2** (val labels: joint 0.85, glasses flip 0.92) | **55.4** | not run | — | — |
+| two levels, detail = flow, 5,000 steps | 65.1 | 67.3 | 0.77 | 0.86 |
+| **two levels, detail = EBM, 10,000 steps, w = 2** | **55.4** | not run | — | — |
 | decoder limit (latents of real faces): vector → spatial | 80.4 → 37.7 | — | — | — |
 
-Faces are sharper and most are well formed; some have defects. Sampling takes ≈ 0.1 s per image with flow detail and 0.2–0.3 s with EBM detail (0.004 s before).
-EBM detail, w = 1 vs 2: same FID (55.40 vs 55.35); w = 2 gives slightly better label control.
-One seed only, so this is not yet the official best model. Seed 1, EBM detail, val: w = 1 → 54.1 (joint 0.83), w = 2 → 54.2 (joint 0.84). Seed 2 is running (2026-12-21). Grid: `artifacts/samples_cascade_flow_s0.png`.
+Faces are sharper and most are well formed; some have defects. Sampling takes ≈ 0.1 s per image with flow detail and
+0.2–0.3 s with EBM detail (0.004 s before). The flow detail had 5,000 steps and the EBM 10,000, so the gap
+(65.1 → 55.4) is not only the effect of the EBM. Not yet the official best model: the test split was not run.
+Grid: `artifacts/samples_cascade_flow_s0.png`.
 How to continue: `PROJECT_STATE.md`, "Resume here".
 
 ## What worked and what did not
