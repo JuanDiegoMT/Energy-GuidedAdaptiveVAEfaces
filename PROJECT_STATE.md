@@ -25,7 +25,7 @@ CelebA labels/identities (HF mirror), identity-disjoint split 24,184 / 2,955 / 2
 removed. Decision: `docs/decisions/0003-data-source-and-dedupe.md`.
 
 ## Verified commands
-- `.venv/bin/python -m pytest -q` → 98 passed, ≈ 25 s.
+- `.venv/bin/python -m pytest -q` → 97 passed, ≈ 20 s.
 - Train: `python -m facevae.cli train --config configs/<beta1|beta2|beta4|cvae|cvae_routed|cvae_wide|cvae_dropout>.yaml`
   (3,000 steps ≈ 10–12 min alone on this CPU).
 - EBM: `train-ebm --config configs/ebm.yaml --set cvae_checkpoint=<cvae run>/checkpoint.pt` (≈ 3 min, 2 threads).

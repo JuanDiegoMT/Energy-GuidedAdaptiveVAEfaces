@@ -307,7 +307,7 @@ Priors on the 16×16×4 latent (val; vector multi-scale EBM = 83.3):
   Different prior and different step count, so this is not a clean EBM-vs-flow comparison.
 - The evaluation with w = 2 was killed by the kernel OOM killer (4 GB RAM + 2 GB swap). Cause: guidance runs the
   net twice with gradients, in batches of 500. Fix: `protocol.BATCH = 100` for sampling and decoding.
-  Test first: `test_small_batches_bound_ram_and_keep_the_samples` RED (no `BATCH`), then GREEN; suite 98 passed.
+  Test first: batch-size check (RED: no `BATCH`, then GREEN), later merged into `test_cascade_pipeline`; suite 97 passed.
   Every sample is independent of its batch, so results do not change (w = 1 re-run: same FID). Peak after the fix:
   1.6 GB RAM + 0.6 GB swap (other apps were open).
 - Seed 0, val, EBM detail: w = 1 → FID 55.40, joint acc 0.83, flips Smiling / glasses / Young 0.91 / 0.90 / 0.76;

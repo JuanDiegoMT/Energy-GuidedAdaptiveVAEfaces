@@ -11,9 +11,8 @@ for S in $SEEDS; do
   if [ -n "$D" ] && [ ! -f "$D/checkpoint.pt" ]; then  # cut before the first checkpoint: nothing to continue
     mkdir -p artifacts/aborted; mv "$D" artifacts/aborted/; D=
   fi
-  if [ -z "$D" ]; then R=; else R="--resume $D/checkpoint.pt"; fi
-  # samples.png is written after the last step, so it marks a finished training
-  [ -n "$D" ] && [ -f "$D/samples.png" ] || $PY -m facevae.cli train --config configs/cvae_spatial.yaml \
-    --set train.seed=$S --set name=$N $R
+  # samples.png is written after the last step, so it marks a finished training (empty D: /samples.png is absent)
+  [ -f "$D/samples.png" ] || $PY -m facevae.cli train --config configs/cvae_spatial.yaml \
+    --set train.seed=$S --set name=$N ${D:+--resume $D/checkpoint.pt}
   scripts/run_cascade.sh $S "$@"
 done
