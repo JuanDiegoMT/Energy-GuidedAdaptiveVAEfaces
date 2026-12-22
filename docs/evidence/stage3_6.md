@@ -331,3 +331,22 @@ same noise for every row:
 | Heun, 50 | 100 | 56.97 | 0.84 | 0.59 |
 - A more exact solution of the ODE gives a slightly worse FID (+0.8 to +1.7). The sampler error is not the limit; the
   learned energy is. Euler with 50 steps stays. Seeds 1 and 2 were not run (no gain on seed 0).
+
+### Adversarial + perceptual decoder fine-tune of the spatial CVAE (2026-12-22)
+Idea from VQGAN (Esser et al., 2021): PatchGAN discriminator, hinge loss, adaptive weight
+λ = ‖∇rec‖ / ‖∇adv‖ at the last decoder layer; plus the VGG16 perceptual loss. Encoder frozen, so the detail EBM and
+the level-1 model stay valid. New `src/facevae/adversarial.py`, flags `--adv-weight`, `--adv-start`.
+- RED: `tests/test_stage14_adversarial.py` → 4 failed (module missing). A wrong test value for the hinge loss
+  (VQGAN uses 0.5 × sum) gave 1 failed, 3 passed; the test was fixed. GREEN: 102 passed.
+- Pilot: 40 steps, p = 3000, adv = 0.5: stable, d_loss ≈ 1.0, λ at the cap (5000). About 2.5 s / step.
+
+Seed 0, val, 2,000 fine-tune steps, two-level model with the detail EBM, w = 2:
+| decoder | decoder limit ↓ | FID ↓ | joint acc | glasses flip / unintended |
+|---|---|---|---|---|
+| original | 37.7 | 55.35 | 0.85 | 0.91 / 0.27 |
+| pixel only (p 0, adv 0) | 33.86 | 49.61 | 0.84 | 0.93 / 0.24 |
+| PatchGAN (p 0, adv 0.5) | 38.53 | 52.83 | 0.81 | 0.95 / 0.24 |
+| **VGG16 + PatchGAN (p 3000, adv 0.5)** | **27.17** | **39.83** | **0.85** | 0.96 / 0.24 |
+- Part of the gain comes from more decoder training (control: −5.7). VGG16 + PatchGAN gives −9.8 more.
+- The PatchGAN alone is worse than the control. With the perceptual loss it helps: the FID is the best of the project.
+- Run dirs: `artifacts/runs/decft_spatial_s0_n2000_p{0_a0,0_a0.5,3000_a0.5}-*`. Seeds 1 and 2: running.

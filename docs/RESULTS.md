@@ -37,6 +37,16 @@ Level 1: the model above draws a coarse face. Level 2: a 16×16×4 latent adds d
 - Summary file: `artifacts/eval/cascade_ebm_val_seeds_summary.json`.
 - A 2nd-order Heun sampler or 100 steps did not help (seed 0: FID 56.1–57.0 vs 55.4). Details: `docs/evidence/stage3_6.md`.
 
+**Decoder fine-tune of the spatial CVAE (encoder frozen, same detail EBM), seed 0, val, w = 2 (2026-12-22):**
+| decoder | decoder limit ↓ | FID val ↓ | joint acc |
+|---|---|---|---|
+| original | 37.7 | 55.4 | 0.85 |
+| + 2,000 pixel-only steps (control) | 33.9 | 49.6 | 0.84 |
+| + PatchGAN (adv 0.5) | 38.5 | 52.8 | 0.81 |
+| **+ VGG16 perceptual (3000) + PatchGAN (adv 0.5)** | **27.2** | **39.8** | **0.85** |
+- VGG16 + PatchGAN lowers the FID by 15.6 (−28 %). PatchGAN alone is worse than the control. Seeds 1 and 2: running.
+- Command: `scripts/run_decft_spatial.sh <seed> val 2000 3000:0.5`.
+
 Seed 0 only, for comparison with the other priors:
 | seed 0 | FID val ↓ | FID test ↓ | joint label accuracy (test) | glasses flip (test) |
 |---|---|---|---|---|
