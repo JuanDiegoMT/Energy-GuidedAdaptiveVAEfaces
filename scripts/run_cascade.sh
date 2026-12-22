@@ -8,7 +8,8 @@ S=$1; SPLIT=$2; STEPS=$3; shift 3
 PY=.venv/bin/python
 SOLVER=${SOLVER:-euler}; FS=${FLOW_STEPS:-50}
 [ "$SOLVER$FS" = euler50 ] && SFX= || SFX=_${SOLVER}$FS
-C=$(ls -d artifacts/runs/cvae_spatial_s$S-*)/checkpoint.pt
+SFX=$SFX${TAG:+_$TAG}  # TAG: extra name for the result file
+C=${SPATIAL:-$(ls -d artifacts/runs/cvae_spatial_s$S-*)/checkpoint.pt}  # SPATIAL: a fine-tuned decoder (same encoder)
 B=$(ls -d artifacts/runs/decft_s${S}_n2000_p0-*)/checkpoint.pt
 BP=$(ls -d artifacts/runs/ms_ebm_s$S-*)/flow.pt
 for X in "$@"; do
