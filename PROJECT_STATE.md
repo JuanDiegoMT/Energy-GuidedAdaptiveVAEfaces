@@ -12,8 +12,9 @@ Detail EBM (10,000 steps), val, 3 seeds: w = 1 → 54.5 ± 0.8, w = 2 → 54.4 �
 Summary: `artifacts/eval/cascade_ebm_val_seeds_summary.json`. Script for new seeds: `scripts/run_cascade_seeds.sh`.
 Heun sampler / 100 steps: no gain (seed 0, val: 56.1–57.0 vs 55.4); keep Euler, 50 steps.
 **Spatial decoder fine-tune, VGG16 (3000) + PatchGAN (0.5), 2,000 steps: seed 0 val FID 39.8 (was 55.4), limit 27.2.**
-Pixel-only control 49.6, PatchGAN only 52.8. Seeds 1 and 2: `scripts/run_decft_spatial.sh <S> val 2000 3000:0.5`
-(≈ 2 h per seed; unit `decft-seeds` started 2026-12-22 01:10). Then: mean ± sd, test split.
+Pixel-only control 49.6, PatchGAN only 52.8. **3 seeds, val: FID 41.4 ± 1.3 (was 54.4 ± 0.8), limit 29.0 ± 1.7.**
+Command: `scripts/run_decft_spatial.sh <S> val 2000 3000:0.5` (≈ 2.5 h per seed). Test split not run.
+Running: seed 0, 6,000 steps, adv 1.0, discriminator from step 500 (unit `decft-queue`), then seed 1 limit re-measure.
 Next FID ideas from the web (owner's list of 5, 2026-12-21): autoguidance, longer/bigger detail EBM,
 LPIPS + PatchGAN decoder, DiffuseVAE-style pixel refiner (GPU).
 1. Choose w (suggestion: w = 2, same FID, better label control). Then one test run per seed (≈ 25 min each):

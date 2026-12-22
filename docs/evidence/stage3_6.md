@@ -350,3 +350,14 @@ Seed 0, val, 2,000 fine-tune steps, two-level model with the detail EBM, w = 2:
 - Part of the gain comes from more decoder training (control: −5.7). VGG16 + PatchGAN gives −9.8 more.
 - The PatchGAN alone is worse than the control. With the perceptual loss it helps: the FID is the best of the project.
 - Run dirs: `artifacts/runs/decft_spatial_s0_n2000_p{0_a0,0_a0.5,3000_a0.5}-*`. Seeds 1 and 2: running.
+
+Seeds 1 and 2, same setting (p 3000, adv 0.5, 2,000 steps), val, w = 2:
+| seed | FID before → after | decoder limit | joint acc |
+|---|---|---|---|
+| 0 | 55.35 → 39.83 | 27.17 | 0.847 |
+| 1 | 54.15 → 42.33 | 30.4 (rounded, see below) | 0.857 |
+| 2 | 53.73 → 41.88 | 29.37 | 0.858 |
+| mean ± sd | 54.4 ± 0.8 → **41.4 ± 1.3** | 29.0 ± 1.7 | 0.85 ± 0.01 |
+- Incident: `run_decft_spatial.sh` was edited (ADV_START) while `sh` was running it. After seed 1, `sh` read the
+  changed file at the old offset: it truncated the seed 1 limit file and stopped (exit 127). Results of seed 1 were
+  complete; the limit (30.4) had been read before. Re-measure queued. Rule: never edit a script a running job uses.

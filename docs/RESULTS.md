@@ -44,7 +44,15 @@ Level 1: the model above draws a coarse face. Level 2: a 16×16×4 latent adds d
 | + 2,000 pixel-only steps (control) | 33.9 | 49.6 | 0.84 |
 | + PatchGAN (adv 0.5) | 38.5 | 52.8 | 0.81 |
 | **+ VGG16 perceptual (3000) + PatchGAN (adv 0.5)** | **27.2** | **39.8** | **0.85** |
-- VGG16 + PatchGAN lowers the FID by 15.6 (−28 %). PatchGAN alone is worse than the control. Seeds 1 and 2: running.
+- VGG16 + PatchGAN lowers the FID by 15.6 (−28 %). PatchGAN alone is worse than the control.
+
+**Same VGG16 + PatchGAN decoder, 3 seeds, val, w = 2 (mean ± sd):**
+| decoder | FID val ↓ (seeds 0, 1, 2) | decoder limit ↓ | joint acc ↑ | glasses flip / unintended |
+|---|---|---|---|---|
+| original | 54.4 ± 0.8 (55.4, 54.2, 53.7) | — | 0.85 | 0.91 / 0.27 |
+| **VGG16 + PatchGAN** | **41.4 ± 1.3** (39.8, 42.3, 41.9) | 29.0 ± 1.7 (27.2, 30.4*, 29.4) | **0.85 ± 0.01** | 0.95 / 0.25 |
+- The gain holds on every seed: −13.0 on average (−24 %). Summary: `artifacts/eval/decft_spatial_val_seeds_summary.json`.
+- *Seed 1 limit: rounded value; its file was overwritten by a broken queue, re-measure queued.
 - Command: `scripts/run_decft_spatial.sh <seed> val 2000 3000:0.5`.
 
 Seed 0 only, for comparison with the other priors:
