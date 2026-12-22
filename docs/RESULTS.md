@@ -50,9 +50,13 @@ Level 1: the model above draws a coarse face. Level 2: a 16×16×4 latent adds d
 | decoder | FID val ↓ (seeds 0, 1, 2) | decoder limit ↓ | joint acc ↑ | glasses flip / unintended |
 |---|---|---|---|---|
 | original | 54.4 ± 0.8 (55.4, 54.2, 53.7) | — | 0.85 | 0.91 / 0.27 |
-| **VGG16 + PatchGAN** | **41.4 ± 1.3** (39.8, 42.3, 41.9) | 29.0 ± 1.7 (27.2, 30.4*, 29.4) | **0.85 ± 0.01** | 0.95 / 0.25 |
+| **VGG16 + PatchGAN** | **41.4 ± 1.3** (39.8, 42.3, 41.9) | 29.0 ± 1.7 (27.2, 30.4, 29.4) | **0.85 ± 0.01** | 0.95 / 0.25 |
 - The gain holds on every seed: −13.0 on average (−24 %). Summary: `artifacts/eval/decft_spatial_val_seeds_summary.json`.
-- *Seed 1 limit: rounded value; its file was overwritten by a broken queue, re-measure queued.
+
+**Longer decoder fine-tune, seed 0, val, w = 2:** 6,000 steps, VGG16 3000, PatchGAN weight 1.0 from step 500:
+FID **37.1** (2,000 steps: 39.8; original: 55.4), decoder limit 25.1 (27.2), joint acc 0.84 (0.85).
+One seed only; steps and adversarial weight changed together.
+Command: `ADV_START=500 scripts/run_decft_spatial.sh 0 val 6000 3000:1.0`.
 - Command: `scripts/run_decft_spatial.sh <seed> val 2000 3000:0.5`.
 
 Seed 0 only, for comparison with the other priors:

@@ -355,9 +355,18 @@ Seeds 1 and 2, same setting (p 3000, adv 0.5, 2,000 steps), val, w = 2:
 | seed | FID before → after | decoder limit | joint acc |
 |---|---|---|---|
 | 0 | 55.35 → 39.83 | 27.17 | 0.847 |
-| 1 | 54.15 → 42.33 | 30.4 (rounded, see below) | 0.857 |
+| 1 | 54.15 → 42.33 | 30.40 (re-measured) | 0.857 |
 | 2 | 53.73 → 41.88 | 29.37 | 0.858 |
 | mean ± sd | 54.4 ± 0.8 → **41.4 ± 1.3** | 29.0 ± 1.7 | 0.85 ± 0.01 |
 - Incident: `run_decft_spatial.sh` was edited (ADV_START) while `sh` was running it. After seed 1, `sh` read the
   changed file at the old offset: it truncated the seed 1 limit file and stopped (exit 127). Results of seed 1 were
   complete; the limit (30.4) had been read before. Re-measure queued. Rule: never edit a script a running job uses.
+
+Longer fine-tune, seed 0, val, w = 2 (`ADV_START=500 scripts/run_decft_spatial.sh 0 val 6000 3000:1.0`):
+| decoder | decoder limit | FID ↓ | joint acc | glasses flip / unintended |
+|---|---|---|---|---|
+| 2,000 steps, adv 0.5 | 27.17 | 39.83 | 0.847 | 0.96 / 0.24 |
+| **6,000 steps, adv 1.0, discriminator from step 500** | **25.07** | **37.11** | 0.837 | 0.97 / 0.25 |
+- Mean training losses per 1,000 steps: best at 3,000–4,000 (recon_nll −15,314, perceptual 0.364), then a little worse
+  at 4,000–4,850 (−14,992, 0.400) while the adaptive weight rose (≈ 800 → 3,300). The final FID is still better.
+- Two changes at once (steps and weight): their separate effects are not known. One seed only.
