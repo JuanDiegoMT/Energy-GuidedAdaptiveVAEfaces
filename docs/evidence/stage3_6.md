@@ -370,3 +370,13 @@ Longer fine-tune, seed 0, val, w = 2 (`ADV_START=500 scripts/run_decft_spatial.s
 - Mean training losses per 1,000 steps: best at 3,000–4,000 (recon_nll −15,314, perceptual 0.364), then a little worse
   at 4,000–4,850 (−14,992, 0.400) while the adaptive weight rose (≈ 800 → 3,300). The final FID is still better.
 - Two changes at once (steps and weight): their separate effects are not known. One seed only.
+
+### NCP energy corrector of the detail level (2026-12-22, code ready, run queued)
+Idea from NCP-VAE (Aneja et al., 2021): a critic tells real spatial latents (q(z|x), with the coarse image of the
+real face) from samples of the two-level prior. exp(logit) estimates p_real / p_prior, so E = -logit corrects the
+prior. Sampling: K full candidates per sample, one kept by SIR with weights exp(-E). New `src/facevae/models/ncp.py`,
+`src/facevae/training/ncp.py`, `train-ncp`, `evaluate --critic --candidates`, `scripts/run_ncp.sh`.
+- RED: `tests/test_stage15_ncp.py` → 3 failed (module missing). GREEN: 3 passed; full suite 105 passed.
+- Smoke run on the real models (20 negatives, 20 steps): 24,184 positives, data ≈ 8 min on 1 thread. Works.
+- Queued (unit `ncp-s0`, after `decft-long`): `scripts/run_ncp.sh 0 val 4` (10,000 negatives ≈ 50 min, K = 4).
+- Note: SIR draws its own choice for y = 0 and y = 1, so the flip sweeps may change more than one label.

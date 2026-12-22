@@ -154,6 +154,14 @@ def _finetune_decoder(a):
     return 0
 
 
+def _train_ncp(a):
+    from facevae.training.ncp import NCPConfig, train_ncp
+    cfg = NCPConfig(a.spatial, a.base, a.base_prior, a.fine_prior, n_negatives=a.negatives, steps=a.steps,
+                    seed=a.seed, name=a.name)
+    print(f"run dir: {train_ncp(cfg)}")
+    return 0
+
+
 def _train_ebm(a):
     from facevae.training.ebm import load_ebm_config, train_ebm
     print(f"run dir: {train_ebm(load_ebm_config(a.config, parse_set(a.set)))}")
@@ -204,7 +212,7 @@ def _evaluate(a):
                        flow_path=a.flow, flow_steps=a.flow_steps, guidance=a.guidance, flow_ema=not a.no_ema,
                        ms_ebm_path=a.ms_ebm, mcmc=a.mcmc, mcmc_scale=a.mcmc_scale,
                        base_checkpoint=a.base_checkpoint, base_prior=a.base_prior, base_guidance=a.base_guidance,
-                       solver=a.solver)
+                       solver=a.solver, critic=a.critic, candidates=a.candidates)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(r, indent=2))
     print(json.dumps({k: r[k] for k in ("fid", "recon", "seconds_per_image")}))
@@ -354,6 +362,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--adv-weight", type=float, default=0.0, help="PatchGAN adversarial weight (0 = off)")
     s.add_argument("--adv-start", type=int, default=0, help="decoder steps before the discriminator starts")
     s.set_defaults(fn=_finetune_decoder)
+    s = sub.add_parser("train-ncp", help="NCP critic (energy corrector) of the detail level of the two-level model")
+    for x in ("spatial", "base", "base_prior", "fine_prior"):
+        s.add_argument(x)
+    s.add_argument("--negatives", type=int, default=10000, help="prior samples (about 0.3 s each)")
+    s.add_argument("--steps", type=int, default=3000)
+    s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--name", default="ncp")
+    s.set_defaults(fn=_train_ncp)
     s = sub.add_parser("ebm-sample", help="matched no-guidance vs Langevin-guided samples")
     s.add_argument("checkpoint")
     s.add_argument("energy")
@@ -386,6 +402,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--base-guidance", type=float, default=3.0)
     s.add_argument("--solver", choices=["euler", "heun"], default="euler",
                    help="ODE solver of the fine EBM level (two-level model only); heun = 2 net calls per step")
+    s.add_argument("--critic", default=None, help="critic.pt from train-ncp (two-level model only)")
+    s.add_argument("--candidates", type=int, default=1, help="SIR candidates per sample with --critic")
     s.add_argument("--mcmc", type=int, default=0, help="MALA steps per noise level (ms-ebm only)")
     s.add_argument("--mcmc-scale", type=float, default=0.2)
     s.add_argument("--no-ema", action="store_true", help="use raw flow weights, not EMA")

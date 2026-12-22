@@ -53,9 +53,13 @@ def multiscale_prior(net, steps=100, guidance=1.0, mcmc=0, step_scale=0.2, seed=
 
 
 def cascade_prior(fine_path, base_checkpoint, base_prior, steps=100, guidance=1.0, base_guidance=3.0, seed=0,
-                  solver="euler"):
+                  solver="euler", critic=None, candidates=1):
     """Two-level prior: noise -> vector latent (multi-scale EBM) -> coarse image -> spatial latent given that image.
-    The coarse noise has a fixed seed, so flip sweeps compare the same coarse noise. solver: fine EBM level only."""
+    The coarse noise has a fixed seed, so flip sweeps compare the same coarse noise. solver: fine EBM level only.
+    critic (NCP, facevae.training.ncp): draw `candidates` full samples per row, keep one by SIR with weights exp(-E).
+    Candidate 0 uses the given noise, so candidates = 1 gives the plain prior."""
+    if candidates < 1:
+        raise ValueError("candidates must be >= 1")
     from facevae.cli import _load_model
     from facevae.models.flow import sample_flow
     from facevae.models.multiscale_energy import WithContext, sample_multiscale
@@ -67,16 +71,37 @@ def cascade_prior(fine_path, base_checkpoint, base_prior, steps=100, guidance=1.
     check_flow_matches({"cvae_sha256": meta["base_sha256"]}, base_checkpoint, bck)
     bnet, bmeta = load_multiscale(base_prior)
     check_flow_matches(bmeta, base_checkpoint, bck)
+    if critic is not None:
+        from facevae.models.ncp import effective_sample_size, sir_select
+        from facevae.training.ebm import file_sha256
+        from facevae.training.ncp import load_critic
+        critic, cmeta = load_critic(critic)
+        if cmeta["cvae_sha256"] != meta["cvae_sha256"] or cmeta["base_sha256"] != file_sha256(base_checkpoint):
+            raise ValueError("critic belongs to other checkpoints")
+    k = candidates if critic is not None else 1
 
     def prior(z0, y):
+        n = len(z0)
+        if k > 1:  # candidate-major rows: row j + c*n is candidate c of row j
+            extra = torch.randn((k - 1) * n, z0.shape[1], generator=torch.Generator().manual_seed(seed + 202))
+            z0, y = torch.cat([z0, extra]), y.repeat(k, 1)
         zb = torch.randn(len(z0), base.latent_dim, generator=torch.Generator().manual_seed(seed + 101))
-        prior.coarse = generate(base, zb, y, flow=multiscale_prior(bnet, 100, base_guidance))
+        coarse = generate(base, zb, y, flow=multiscale_prior(bnet, 100, base_guidance))
         out = []
         for i in range(0, len(z0), BATCH):
-            f, zz, yy = WithContext(net, prior.coarse[i:i + BATCH]), z0[i:i + BATCH], y[i:i + BATCH]
+            f, zz, yy = WithContext(net, coarse[i:i + BATCH]), z0[i:i + BATCH], y[i:i + BATCH]
             out.append(sample_multiscale(f, zz, yy, steps, guidance, solver=solver)[0] if energy
                        else sample_flow(f, zz, yy, steps, guidance))
-        return torch.cat(out)
+        z = torch.cat(out)
+        if k > 1:
+            with torch.no_grad():
+                e = torch.cat([critic(z[i:i + BATCH], coarse[i:i + BATCH], y[i:i + BATCH])
+                               for i in range(0, len(z), BATCH)]).view(k, n)
+            pick = sir_select(e, torch.Generator().manual_seed(seed + 303)) * n + torch.arange(n)
+            prior.info["sir_ess"] = effective_sample_size(e).item()
+            z, coarse = z[pick], coarse[pick]
+        prior.coarse = coarse
+        return z
     prior.info = {}
     prior.fine_sha = meta["cvae_sha256"]
     return prior
@@ -122,7 +147,8 @@ def flip_sweeps(model, clf, z, y_base, names, energy=None, steps=0, step_size=0.
 def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_path=None, langevin_steps=0,
                    step_size=0.01, cache_dir="artifacts/eval_cache", n_sweep=500, flow_path=None, flow_steps=100,
                    guidance=1.0, flow_ema=True, ms_ebm_path=None, mcmc=0, mcmc_scale=0.2,
-                   base_checkpoint=None, base_prior=None, base_guidance=3.0, solver="euler") -> dict:
+                   base_checkpoint=None, base_prior=None, base_guidance=3.0, solver="euler", critic=None,
+                   candidates=1) -> dict:
     from facevae.cli import _load_model
     model, ck = _load_model(checkpoint)
     data = ck["config"]["data"]
@@ -136,11 +162,13 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
     flow = None
     if base_checkpoint:
         fine = ms_ebm_path or flow_path
-        flow = cascade_prior(fine, base_checkpoint, base_prior, flow_steps, guidance, base_guidance, seed, solver)
+        flow = cascade_prior(fine, base_checkpoint, base_prior, flow_steps, guidance, base_guidance, seed, solver,
+                             critic, candidates)
         check_flow_matches({"cvae_sha256": flow.fine_sha}, checkpoint, ck)
         ms_ebm_path = flow_path = None
         res_prior = {"fine_prior": str(fine), "base_checkpoint": str(base_checkpoint), "base_prior": str(base_prior),
-                     "base_guidance": base_guidance, "solver": solver}
+                     "base_guidance": base_guidance, "solver": solver,
+                     "critic": str(critic) if critic else None, "candidates": candidates if critic else 1}
     if ms_ebm_path:
         if flow_path or energy_path:
             raise ValueError("use one prior: --ms-ebm, --flow or --energy")
@@ -176,6 +204,8 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
     x = generate(model, z0, y, energy, langevin_steps, step_size, g, flow)
     res["seconds_per_image"] = (time.time() - t0) / n
     res["mala_accept"] = flow.info.get("accept") if ms_ebm_path else None
+    if base_checkpoint and critic:
+        res["sir_ess"] = flow.info.get("sir_ess")  # effective candidates per sample, main samples
     res["fid"] = fid_from_features(inception_features(x), real_features(data["manifest"], split, cache_dir))
     res["fid_reference_n"] = len(ds)
     res["hf_energy"] = high_frequency_energy(x)
