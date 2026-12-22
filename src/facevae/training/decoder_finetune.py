@@ -1,4 +1,5 @@
-"""Fine-tune ONLY the decoder of a trained CVAE: pixel Gaussian NLL + w * perceptual distance.
+"""Fine-tune ONLY the decoder of a trained CVAE: pixel Gaussian NLL + w * perceptual distance
+(+ optional adversarial PatchGAN term with adaptive weight, as in the VQGAN / LDM autoencoder).
 
 The encoder is frozen, so q(z | x, y) does not change. Every prior fitted on that latent space (flow) stays
 valid; `extra.latent_parent_sha256` records the checkpoint that defines the latent space.
@@ -35,6 +36,9 @@ class FinetuneConfig:
     perceptual_shift: bool = True
     batch_size: int = 64
     lr: float = 2e-4
+    adversarial_weight: float = 0.0  # 0 = off; multiplies the adaptive weight (VQGAN "disc_weight")
+    adversarial_start: int = 0  # decoder steps before the discriminator starts (VQGAN "disc_start")
+    disc_width: int = 64
     seed: int = 0
     log_every: int = 50
 
@@ -49,8 +53,8 @@ def joint_shift(x, xh, generator, m: int = 4):
 
 def finetune_decoder(cfg: FinetuneConfig, features=None) -> Path:
     from facevae.cli import _load_model
-    if cfg.max_steps <= 0 or cfg.perceptual_weight < 0:
-        raise ValueError("finetune needs max_steps > 0 and perceptual_weight >= 0")
+    if cfg.max_steps <= 0 or cfg.perceptual_weight < 0 or cfg.adversarial_weight < 0:
+        raise ValueError("finetune needs max_steps > 0 and non-negative weights")
     torch.manual_seed(cfg.seed)
     model, ck = _load_model(cfg.cvae_checkpoint)
     parent = ck["extra"].get("latent_parent_sha256") or file_sha256(cfg.cvae_checkpoint)
@@ -68,6 +72,12 @@ def finetune_decoder(cfg: FinetuneConfig, features=None) -> Path:
     run.mkdir(parents=True)
     (run / "run.json").write_text(json.dumps({"config": dataclasses.asdict(cfg), "latent_parent_sha256": parent}, indent=2))
     opt = torch.optim.Adam(model.decoder.parameters(), lr=cfg.lr)
+    disc = None
+    if cfg.adversarial_weight > 0:
+        from facevae.adversarial import PatchDiscriminator, adaptive_weight, hinge_d_loss
+        disc = PatchDiscriminator(cfg.disc_width)
+        opt_d = torch.optim.Adam(disc.parameters(), lr=cfg.lr, betas=(0.5, 0.9))
+        last = [p for p in model.decoder.parameters() if p.dim() == 4][-1]  # last conv weight of the decoder
     gen = torch.Generator().manual_seed(cfg.seed)
     shift_gen = torch.Generator().manual_seed(cfg.seed + 1)  # separate stream: same batches for every w
     step, t0 = 0, time.time()
@@ -86,19 +96,32 @@ def finetune_decoder(cfg: FinetuneConfig, features=None) -> Path:
                     if cfg.perceptual_shift:
                         xp, xhp = joint_shift(xp, xhp, shift_gen)
                     d = perc(xp, xhp).mean()
-                loss = nll + cfg.perceptual_weight * d
+                rec = nll + cfg.perceptual_weight * d
+                loss, lam, d_loss = rec, torch.zeros(()), torch.zeros(())
+                on = disc is not None and step >= cfg.adversarial_start
+                if on:
+                    g_adv = -disc(xh).mean()
+                    lam = cfg.adversarial_weight * adaptive_weight(rec, g_adv, last)
+                    loss = rec + lam * g_adv
                 if not torch.isfinite(loss):
                     raise FloatingPointError(f"non-finite loss at step {step}")
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 opt.step()
+                if on:  # discriminator step on real faces vs the (detached) reconstructions
+                    d_loss = hinge_d_loss(disc(x), disc(xh.detach()))
+                    opt_d.zero_grad(set_to_none=True)
+                    d_loss.backward()
+                    opt_d.step()
                 step += 1
                 if step % cfg.log_every == 0 or step == cfg.max_steps:
-                    log.write(json.dumps({"step": step, "recon_nll": nll.item(), "perceptual": d.item(),
+                    log.write(json.dumps({"step": step, "recon_nll": nll.item(), "perceptual": d.item(), "d_loss": d_loss.item(), "adv_lambda": lam.item(),
                                           "seconds": round(time.time() - t0, 1)}) + "\n")
                     log.flush()
                 if step >= cfg.max_steps:
                     break
+    if disc is not None:
+        torch.save(disc.state_dict(), run / "discriminator.pt")
     save_checkpoint(run / "checkpoint.pt", model=model, optimizer=opt, config=ck["config"],
                     global_step=ck["global_step"] + step, epoch=0, batch_in_epoch=0,
                     manifest_sha256=ck["manifest_sha256"],

@@ -148,7 +148,9 @@ def _train_flow(a):
 
 def _finetune_decoder(a):
     from facevae.training.decoder_finetune import FinetuneConfig, finetune_decoder
-    print(f"run dir: {finetune_decoder(FinetuneConfig(a.checkpoint, a.steps, a.name, perceptual_weight=a.weight, seed=a.seed))}")
+    cfg = FinetuneConfig(a.checkpoint, a.steps, a.name, perceptual_weight=a.weight, seed=a.seed,
+                         adversarial_weight=a.adv_weight, adversarial_start=a.adv_start)
+    print(f"run dir: {finetune_decoder(cfg)}")
     return 0
 
 
@@ -349,6 +351,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--weight", type=float, required=True, help="perceptual weight (0 = pixel-only control)")
     s.add_argument("--seed", type=int, default=0)
     s.add_argument("--name", default="decft")
+    s.add_argument("--adv-weight", type=float, default=0.0, help="PatchGAN adversarial weight (0 = off)")
+    s.add_argument("--adv-start", type=int, default=0, help="decoder steps before the discriminator starts")
     s.set_defaults(fn=_finetune_decoder)
     s = sub.add_parser("ebm-sample", help="matched no-guidance vs Langevin-guided samples")
     s.add_argument("checkpoint")
