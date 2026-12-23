@@ -15,7 +15,7 @@ Heun sampler / 100 steps: no gain (seed 0, val: 56.1–57.0 vs 55.4); keep Euler
 Pixel-only control 49.6, PatchGAN only 52.8. **3 seeds, val: FID 41.4 ± 1.3 (was 54.4 ± 0.8), limit 29.0 ± 1.7.**
 Command: `scripts/run_decft_spatial.sh <S> val 2000 3000:0.5` (≈ 2.5 h per seed). Test split not run.
 6,000 steps, adv 1.0, discriminator from step 500, 3 seeds val: **FID 39.1 ± 1.7**, limit 26.9 ± 1.8, joint 0.85.
-Running: NCP energy corrector, seed 0 (unit `ncp-s0`, `scripts/run_ncp.sh 0 val 4`). Then: test split.
+NCP energy corrector (critic + SIR, K = 4), seed 0: FID 38.5 vs 37.1, labels worse, 5× slower → not kept. Next: test split.
 Next FID ideas from the web (owner's list of 5, 2026-12-21): autoguidance, longer/bigger detail EBM,
 LPIPS + PatchGAN decoder, DiffuseVAE-style pixel refiner (GPU).
 1. Choose w (suggestion: w = 2, same FID, better label control). Then one test run per seed (≈ 25 min each):

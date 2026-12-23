@@ -371,7 +371,7 @@ Longer fine-tune, seed 0, val, w = 2 (`ADV_START=500 scripts/run_decft_spatial.s
   at 4,000–4,850 (−14,992, 0.400) while the adaptive weight rose (≈ 800 → 3,300). The final FID is still better.
 - Two changes at once (steps and weight): their separate effects are not known. One seed only.
 
-### NCP energy corrector of the detail level (2026-12-22, code ready, run queued)
+### NCP energy corrector of the detail level (2026-12-22/23, negative result)
 Idea from NCP-VAE (Aneja et al., 2021): a critic tells real spatial latents (q(z|x), with the coarse image of the
 real face) from samples of the two-level prior. exp(logit) estimates p_real / p_prior, so E = -logit corrects the
 prior. Sampling: K full candidates per sample, one kept by SIR with weights exp(-E). New `src/facevae/models/ncp.py`,
@@ -388,3 +388,15 @@ prior. Sampling: K full candidates per sample, one kept by SIR with weights exp(
 | 1 | 42.33 → 39.88 | 30.40 → 28.66 | 0.863 | 0.95 / 0.27 |
 | 2 | 41.88 → 40.23 | 29.37 → 27.05 | 0.858 | 0.96 / 0.26 |
 | mean ± sd | 41.4 ± 1.3 → **39.1 ± 1.7** | 29.0 ± 1.7 → **26.9 ± 1.8** | 0.85 ± 0.01 | |
+
+Result, seed 0, val, w = 2, 6,000-step decoder, same base noise (candidate 0 = the plain sample):
+| prior | FID ↓ | joint acc | glasses flip / unintended | young flip | s / image |
+|---|---|---|---|---|---|
+| **plain two-level** | **37.11** | **0.837** | 0.97 / 0.25 | 0.81 | 0.29 |
+| + NCP critic, SIR over K = 4 (ESS 2.36) | 38.51 | 0.799 | 0.93 / 0.30 | 0.74 | 1.55 |
+- Critic: held-out balanced accuracy 0.69 at its best (step ≈ 1,100 of 3,000; later it overfits: held-out loss
+  0.60 → 1.25). The best state is the one kept. Data: 24,184 positives, 10,000 negatives, ≈ 55 min.
+- SIR makes the FID worse (+1.4) and label control worse (joint −0.04; Eyeglasses TPR 0.97 → 0.90), at 5× the cost.
+  A possible reason (not tested): with guidance w = 2 the prior exaggerates the labels; the critic prefers the
+  less typical, weaker-label candidates. The critic is weak (0.69), so its density ratio is noisy.
+- Not kept. Seeds 1 and 2 not run.

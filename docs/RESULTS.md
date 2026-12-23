@@ -65,6 +65,8 @@ Steps and adversarial weight changed together.
 | **6,000 steps, adv 1.0, from step 500** | **39.1 ± 1.7** (37.1, 39.9, 40.2) | **26.9 ± 1.8** | **0.85 ± 0.01** |
 - Every seed improves again (−2.7, −2.5, −1.7). Summary: `artifacts/eval/decft_spatial_n6000_val_seeds_summary.json`.
 - Test split not run.
+- An NCP energy corrector (latent critic + SIR over 4 candidates) did not help: seed 0 FID 38.5 vs 37.1, labels
+  worse, 5× slower. Details: `docs/evidence/stage3_6.md`.
 Command: `ADV_START=500 scripts/run_decft_spatial.sh 0 val 6000 3000:1.0`.
 - Command: `scripts/run_decft_spatial.sh <seed> val 2000 3000:0.5`.
 
