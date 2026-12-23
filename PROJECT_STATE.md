@@ -1,10 +1,10 @@
 # Project state
 
-Updated: 2026-12-21.
+Updated: 2026-12-23.
 
 ## Milestone
 Stages 0–6, seeds, SOTA comparison, flow prior, perceptual loss and multi-scale EBM are finished (3 seeds: FID 84.4).
-**In progress: two-level latent model (spatial latent, sharper faces). Detail EBM, val, 3 seeds: FID 54.4 ± 0.8 (w = 2).** Read `docs/RESULTS.md` first.
+**Best model: two-level latent model (detail EBM w = 2 + 6,000-step VGG16/PatchGAN spatial decoder). Test, 3 seeds: FID 40.2 ± 1.7** (val 39.1 ± 1.7). Read `docs/RESULTS.md` first.
 Details: `docs/evidence/stage1_2_real.md`, `docs/evidence/stage3_6.md` (last section), `docs/sota_comparison.md`. Lessons: `docs/lecciones/`.
 
 ### Resume here
@@ -15,12 +15,11 @@ Heun sampler / 100 steps: no gain (seed 0, val: 56.1–57.0 vs 55.4); keep Euler
 Pixel-only control 49.6, PatchGAN only 52.8. **3 seeds, val: FID 41.4 ± 1.3 (was 54.4 ± 0.8), limit 29.0 ± 1.7.**
 Command: `scripts/run_decft_spatial.sh <S> val 2000 3000:0.5` (≈ 2.5 h per seed). Test split not run.
 6,000 steps, adv 1.0, discriminator from step 500, 3 seeds val: **FID 39.1 ± 1.7**, limit 26.9 ± 1.8, joint 0.85.
-NCP energy corrector (critic + SIR, K = 4), seed 0: FID 38.5 vs 37.1, labels worse, 5× slower → not kept. Next: test split.
+NCP energy corrector (critic + SIR, K = 4), seed 0: FID 38.5 vs 37.1, labels worse, 5× slower → not kept.
+**Test split, 3 seeds (2026-12-23): FID 40.2 ± 1.7 (38.3, 41.5, 40.9), limit 26.2 ± 1.9, joint 0.85 ± 0.02.**
+Summary: `artifacts/eval/decft_spatial_n6000_test_seeds_summary.json`. Next options: third 32×32 latent level, autoguidance.
 Next FID ideas from the web (owner's list of 5, 2026-12-21): autoguidance, longer/bigger detail EBM,
 LPIPS + PatchGAN decoder, DiffuseVAE-style pixel refiner (GPU).
-1. Choose w (suggestion: w = 2, same FID, better label control). Then one test run per seed (≈ 25 min each):
-   `FACEVAE_THREADS=4 scripts/run_cascade.sh <S> test 10000 ebm:2`.
-2. Grid: `scripts/compare_cascade.py`. Update RESULTS.md main table if test confirms. Commit locally, owner pushes.
 
 ## Environment (verified)
 Fedora PC · i5-1135G7 (4 cores / 8 threads) · 7.5 GB RAM · no GPU · Python 3.13 venv `.venv`

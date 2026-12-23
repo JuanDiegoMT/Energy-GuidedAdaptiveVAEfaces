@@ -19,12 +19,14 @@ A flow-matching prior (`configs/flow.yaml`) gives the **same quality** (84.9 vs 
 | flow prior + decoder fine-tune | 84.9 ± 0.9 (85.6, 83.9, 85.1) | 0.83 ± 0.01 | 0.97 | 0.84 ± 0.04 | 0.75 |
 | old EBM + decoder fine-tune | 144.5 ± 4.0 | 0.44 | 0.68 | 0.14 | 0.18 |
 | **multi-scale EBM, w = 3, + decoder fine-tune** | **84.4 ± 0.8** (85.3, 84.1, 83.7) | 0.81 ± 0.01 | 0.97 | 0.84 ± 0.01 | 0.71 |
+| **two levels: + spatial detail EBM (w = 2) + 6,000-step VGG16/PatchGAN decoder** | **40.2 ± 1.7** (38.3, 41.5, 40.9) | **0.85 ± 0.02** | 0.94 | 0.95 | 0.79 |
 | latents of real test faces, same decoder (reference) | 82.5 ± 1.6 | — | — | — | — |
+| latents of real test faces, 6,000-step spatial decoder (limit of the best model) | 26.2 ± 1.9 (24.1, 27.8, 26.6) | — | — | — | — |
 | real val faces vs test (floor) | 10.6 | — | — | — | — |
 
 Full ablations: `docs/evidence/stage3_6.md`. Published models: `docs/sota_comparison.md`.
 
-## In progress: two-level model with a spatial latent (val done with 3 seeds; test not run)
+## Two-level model with a spatial latent (best model; val and test with 3 seeds)
 Level 1: the model above draws a coarse face. Level 2: a 16×16×4 latent adds detail, given that face.
 
 **Detail level = EBM, 10,000 steps, val split, 3 seeds (mean ± sd):**
@@ -64,7 +66,9 @@ Steps and adversarial weight changed together.
 | 2,000 steps, adv 0.5 | 41.4 ± 1.3 (39.8, 42.3, 41.9) | 29.0 ± 1.7 | 0.85 ± 0.01 |
 | **6,000 steps, adv 1.0, from step 500** | **39.1 ± 1.7** (37.1, 39.9, 40.2) | **26.9 ± 1.8** | **0.85 ± 0.01** |
 - Every seed improves again (−2.7, −2.5, −1.7). Summary: `artifacts/eval/decft_spatial_n6000_val_seeds_summary.json`.
-- Test split not run.
+- **Test split, 3 seeds (2026-12-23): FID 40.2 ± 1.7** (38.3, 41.5, 40.9), limit 26.2 ± 1.9, joint acc 0.85 ± 0.02.
+  Val and test agree (39.1 vs 40.2). Summary: `artifacts/eval/decft_spatial_n6000_test_seeds_summary.json`.
+  Command: `ADV_START=500 scripts/run_decft_spatial.sh <seed> test 6000 3000:1.0` (checkpoints are reused).
 - An NCP energy corrector (latent critic + SIR over 4 candidates) did not help: seed 0 FID 38.5 vs 37.1, labels
   worse, 5× slower. Details: `docs/evidence/stage3_6.md`.
 Command: `ADV_START=500 scripts/run_decft_spatial.sh 0 val 6000 3000:1.0`.

@@ -400,3 +400,18 @@ Result, seed 0, val, w = 2, 6,000-step decoder, same base noise (candidate 0 = t
   A possible reason (not tested): with guidance w = 2 the prior exaggerates the labels; the critic prefers the
   less typical, weaker-label candidates. The critic is weak (0.69), so its density ratio is noisy.
 - Not kept. Seeds 1 and 2 not run.
+
+## Best model on the test split, 3 seeds (2026-12-23)
+Two-level model, detail EBM (10,000 steps, w = 2, Euler 50), spatial decoder fine-tuned 6,000 steps
+(VGG16 3000 + PatchGAN 1.0 from step 500). No new training: the existing checkpoints were evaluated on test.
+Command: `ADV_START=500 scripts/run_decft_spatial.sh <S> test 6000 3000:1.0`.
+
+| seed | FID test ↓ | FID val | decoder limit test | joint acc | Smiling flip | glasses flip / unintended | Young flip |
+|---|---|---|---|---|---|---|---|
+| 0 | 38.31 | 37.11 | 24.10 | 0.836 | 0.91 | 0.96 / 0.27 | 0.81 |
+| 1 | 41.47 | 39.88 | 27.76 | 0.865 | 0.95 | 0.95 / 0.26 | 0.78 |
+| 2 | 40.90 | 40.23 | 26.62 | 0.852 | 0.95 | 0.95 / 0.26 | 0.79 |
+| **mean ± sd** | **40.2 ± 1.7** | 39.1 ± 1.7 | 26.2 ± 1.9 | 0.85 ± 0.02 | 0.94 | 0.95 / 0.26 | 0.79 |
+
+Test is 1.1 higher than val on average, within one seed sd. Previous best on test: 84.4 ± 0.8 (vector latent).
+Summary: `artifacts/eval/decft_spatial_n6000_test_seeds_summary.json`.
