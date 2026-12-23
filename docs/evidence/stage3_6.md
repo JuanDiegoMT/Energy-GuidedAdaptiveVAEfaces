@@ -380,3 +380,11 @@ prior. Sampling: K full candidates per sample, one kept by SIR with weights exp(
 - Smoke run on the real models (20 negatives, 20 steps): 24,184 positives, data ≈ 8 min on 1 thread. Works.
 - Queued (unit `ncp-s0`, after `decft-long`): `scripts/run_ncp.sh 0 val 4` (10,000 negatives ≈ 50 min, K = 4).
 - Note: SIR draws its own choice for y = 0 and y = 1, so the flip sweeps may change more than one label.
+
+6,000-step decoder (p 3000, adv 1.0, from step 500) on seeds 1 and 2, val, w = 2:
+| seed | FID: 2,000 steps → 6,000 steps | limit: 2,000 → 6,000 | joint acc | glasses flip / unintended |
+|---|---|---|---|---|
+| 0 | 39.83 → 37.11 | 27.17 → 25.07 | 0.837 | 0.97 / 0.25 |
+| 1 | 42.33 → 39.88 | 30.40 → 28.66 | 0.863 | 0.95 / 0.27 |
+| 2 | 41.88 → 40.23 | 29.37 → 27.05 | 0.858 | 0.96 / 0.26 |
+| mean ± sd | 41.4 ± 1.3 → **39.1 ± 1.7** | 29.0 ± 1.7 → **26.9 ± 1.8** | 0.85 ± 0.01 | |

@@ -55,7 +55,16 @@ Level 1: the model above draws a coarse face. Level 2: a 16×16×4 latent adds d
 
 **Longer decoder fine-tune, seed 0, val, w = 2:** 6,000 steps, VGG16 3000, PatchGAN weight 1.0 from step 500:
 FID **37.1** (2,000 steps: 39.8; original: 55.4), decoder limit 25.1 (27.2), joint acc 0.84 (0.85).
-One seed only; steps and adversarial weight changed together.
+Steps and adversarial weight changed together.
+
+**Best model: 6,000-step decoder, 3 seeds, val, w = 2 (mean ± sd):**
+| decoder | FID val ↓ (seeds 0, 1, 2) | decoder limit ↓ | joint acc ↑ |
+|---|---|---|---|
+| original | 54.4 ± 0.8 | — | 0.85 |
+| 2,000 steps, adv 0.5 | 41.4 ± 1.3 (39.8, 42.3, 41.9) | 29.0 ± 1.7 | 0.85 ± 0.01 |
+| **6,000 steps, adv 1.0, from step 500** | **39.1 ± 1.7** (37.1, 39.9, 40.2) | **26.9 ± 1.8** | **0.85 ± 0.01** |
+- Every seed improves again (−2.7, −2.5, −1.7). Summary: `artifacts/eval/decft_spatial_n6000_val_seeds_summary.json`.
+- Test split not run.
 Command: `ADV_START=500 scripts/run_decft_spatial.sh 0 val 6000 3000:1.0`.
 - Command: `scripts/run_decft_spatial.sh <seed> val 2000 3000:0.5`.
 
