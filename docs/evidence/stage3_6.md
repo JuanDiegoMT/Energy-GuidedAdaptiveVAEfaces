@@ -446,3 +446,8 @@ Code: grid 32 allowed; the prior net folds 32×32 to 8×8 (4×4 patches; 16×16 
 --root-guidance` runs three levels (level 2: 50 Euler steps, guidance `--base-guidance`, seed + 1).
 - RED: `tests/test_stage17_grid32.py`, first 2 failed (grid 32 refused), then the 3-level test failed (no `base_flow`).
 - GREEN: 3 passed. Full suite 63 + 47 = 110 passed (two halves, 1 thread each, 1 min).
+- Level-3 CVAE, 32×32×2, seed 0, 6,000 steps (≈ 5 h incl. a ≈ 50 min pause): **decoder limit val 25.6**
+  (16×16×4 before fine-tune: 37.7; after the 6,000-step fine-tune: 25.1). KL 1,423 nats, 2,048 active units.
+  Caveat: the val MSE of the posterior **mean** rose after step 3,000 (0.0016 → 0.0077) while the sample NLL kept
+  improving (−15,553 → −15,744): the decoder fits posterior samples, not the mean. The limit and the priors use samples.
+  Go: next stages run (decoder fine-tune, level-3 EBM) after the autoguidance seeds.
