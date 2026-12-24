@@ -458,3 +458,6 @@ Code: grid 32 allowed; the prior net folds 32×32 to 8×8 (4×4 patches; 16×16 
   Caveat: the val MSE of the posterior **mean** rose after step 3,000 (0.0016 → 0.0077) while the sample NLL kept
   improving (−15,553 → −15,744): the decoder fits posterior samples, not the mean. The limit and the priors use samples.
   Go: next stages run (decoder fine-tune, level-3 EBM) after the autoguidance seeds.
+- Level-3 decoder fine-tune (VGG16 3000 + PatchGAN 1.0 from step 500, 6,000 steps, ≈ 8.5 h at ≈ 5 s / step):
+  **decoder limit val 22.2** (raw 25.6; 16×16 fine-tuned 25.1). The fine-tune gains less here (−3.4) than on the
+  16×16 latent (−12.6). Next: level-3 detail EBM (10,000 steps) given the level-2 image.
