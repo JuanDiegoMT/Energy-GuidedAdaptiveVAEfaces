@@ -47,6 +47,19 @@ class WithContext:
         return self.net(z, t, y, keep, self.ctx)
 
 
+class Autoguided:
+    """Autoguidance (Karras et al. 2024): e = e_bad + w (e_good - e_bad), both nets conditional on y.
+    The weak net (smaller, shorter training) makes the same kind of errors as the good one, only worse; moving away
+    from it removes them. Sample with guidance = 1: the weight is inside. A true energy for every w."""
+
+    def __init__(self, good, bad, weight: float):
+        self.good, self.bad, self.weight = good, bad, weight
+
+    def __call__(self, z, theta, y=None, keep=None, ctx=None):
+        eb = self.bad(z, theta, y, keep, ctx)
+        return eb + self.weight * (self.good(z, theta, y, keep, ctx) - eb)
+
+
 def denoising_loss(net, z1, y, p_uncond: float = 0.1, generator=None, shift: float = 1.0):
     b = z1.shape[0]
     eps = torch.randn(z1.shape, generator=generator)

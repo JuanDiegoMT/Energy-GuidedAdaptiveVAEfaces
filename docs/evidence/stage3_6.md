@@ -415,3 +415,13 @@ Command: `ADV_START=500 scripts/run_decft_spatial.sh <S> test 6000 3000:1.0`.
 
 Test is 1.1 higher than val on average, within one seed sd. Previous best on test: 84.4 ± 0.8 (vector latent).
 Summary: `artifacts/eval/decft_spatial_n6000_test_seeds_summary.json`.
+
+## Autoguidance of the detail level (2026-12-23, IN PROGRESS)
+Idea (Karras et al. 2024, "Guiding a diffusion model with a bad version of itself"): guide the good detail EBM with
+a weaker one on the same latents, e_w = e_bad(y) + w (e_good(y) - e_bad(y)), instead of the unconditional energy.
+Weak net: same architecture, hidden 64 (good: 128), 2,000 steps (good: 10,000).
+Code: `Autoguided` (models/multiscale_energy.py), `cascade_prior(..., guide=)`, `evaluate --guide`,
+`scripts/run_autoguide.sh <seed> <split> <w ...>`.
+- RED: `tests/test_stage16_autoguidance.py`, 2 failed (`Autoguided` missing; `cascade_prior` has no `guide`).
+- GREEN: 2 passed. Full suite 52 + 55 = 107 passed (two parallel halves, 7.9 min: they shared 4 cores).
+Run: seed 0, val, w = 1.5, 2, 2.5 (unit ag-s0).

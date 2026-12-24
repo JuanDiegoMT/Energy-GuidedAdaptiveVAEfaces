@@ -212,7 +212,8 @@ def _evaluate(a):
                        flow_path=a.flow, flow_steps=a.flow_steps, guidance=a.guidance, flow_ema=not a.no_ema,
                        ms_ebm_path=a.ms_ebm, mcmc=a.mcmc, mcmc_scale=a.mcmc_scale,
                        base_checkpoint=a.base_checkpoint, base_prior=a.base_prior, base_guidance=a.base_guidance,
-                       solver=a.solver, critic=a.critic, candidates=a.candidates)
+                       solver=a.solver, critic=a.critic, candidates=a.candidates,
+                       guide=a.guide)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(r, indent=2))
     print(json.dumps({k: r[k] for k in ("fid", "recon", "seconds_per_image")}))
@@ -404,6 +405,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="ODE solver of the fine EBM level (two-level model only); heun = 2 net calls per step")
     s.add_argument("--critic", default=None, help="critic.pt from train-ncp (two-level model only)")
     s.add_argument("--candidates", type=int, default=1, help="SIR candidates per sample with --critic")
+    s.add_argument("--guide", default=None, help="weaker detail EBM (flow.pt): autoguidance with weight --guidance")
     s.add_argument("--mcmc", type=int, default=0, help="MALA steps per noise level (ms-ebm only)")
     s.add_argument("--mcmc-scale", type=float, default=0.2)
     s.add_argument("--no-ema", action="store_true", help="use raw flow weights, not EMA")
