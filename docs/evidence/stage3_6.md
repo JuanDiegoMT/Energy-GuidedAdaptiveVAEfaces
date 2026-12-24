@@ -435,7 +435,14 @@ Run: seed 0, val (units ag-s0, l3-s0). Same decoder (6,000 steps), 50 Euler step
 | autoguidance, w = 2.5 | 60.15 | 0.834 | — | — | — |
 - Classifier-free guidance does not change the FID here (37.15 vs 37.11); autoguidance lowers it by 2.0 and also
   improves the labels. The FID is very sensitive to w: above 1.5 it gets worse fast.
-- One seed only; the gain is about one seed sd (1.7). Seeds 1 and 2 (w = 1.25, 1.5) are queued (unit ag-s12).
+- 3 seeds, val (2026-12-24), weak net hidden 64, 2,000 steps, one per seed:
+| guidance | FID val ↓ (seeds 0, 1, 2) | joint acc |
+|---|---|---|
+| classifier-free, w = 2 | 39.1 ± 1.7 (37.11, 39.88, 40.23) | 0.853 |
+| autoguidance, w = 1.25 | 37.2 ± 1.8 (35.16, 38.65, 37.80) | 0.858 |
+| **autoguidance, w = 1.5** | **37.1 ± 1.9** (35.43, 39.10, 36.85) | **0.865** |
+- Every seed improves (w = 1.5: −1.7, −0.8, −3.4). w = 1.25 and 1.5 tie on FID; 1.5 controls labels a little better.
+  Summary: `artifacts/eval/autoguide_val_seeds_summary.json`. Test split not run yet.
 
 ## Third latent level, 32 × 32 (2026-12-23, code only)
 Plan: CVAE with a 32×32×2 latent (`configs/cvae_spatial32.yaml`, 2,048 numbers), its decoder limit as go/no-go,

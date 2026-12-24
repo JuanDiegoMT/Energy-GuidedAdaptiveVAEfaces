@@ -69,6 +69,9 @@ Steps and adversarial weight changed together.
 - **Test split, 3 seeds (2026-12-23): FID 40.2 ± 1.7** (38.3, 41.5, 40.9), limit 26.2 ± 1.9, joint acc 0.85 ± 0.02.
   Val and test agree (39.1 vs 40.2). Summary: `artifacts/eval/decft_spatial_n6000_test_seeds_summary.json`.
   Command: `ADV_START=500 scripts/run_decft_spatial.sh <seed> test 6000 3000:1.0` (checkpoints are reused).
+- **Autoguidance** (guide the detail EBM with a weaker copy: hidden 64, 2,000 steps), 3 seeds, val:
+  w = 1.5 → **FID 37.1 ± 1.9** (35.4, 39.1, 36.9), joint acc 0.87; classifier-free w = 2: 39.1 ± 1.7, 0.85.
+  Better on every seed; 0.24 s / image (0.29). Test split not run yet. `scripts/run_autoguide.sh <seed> <split> <w>`.
 - An NCP energy corrector (latent critic + SIR over 4 candidates) did not help: seed 0 FID 38.5 vs 37.1, labels
   worse, 5× slower. Details: `docs/evidence/stage3_6.md`.
 Command: `ADV_START=500 scripts/run_decft_spatial.sh 0 val 6000 3000:1.0`.

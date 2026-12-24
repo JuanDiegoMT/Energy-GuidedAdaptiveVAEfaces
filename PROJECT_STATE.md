@@ -17,7 +17,10 @@ Command: `scripts/run_decft_spatial.sh <S> val 2000 3000:0.5` (≈ 2.5 h per see
 6,000 steps, adv 1.0, discriminator from step 500, 3 seeds val: **FID 39.1 ± 1.7**, limit 26.9 ± 1.8, joint 0.85.
 NCP energy corrector (critic + SIR, K = 4), seed 0: FID 38.5 vs 37.1, labels worse, 5× slower → not kept.
 **Test split, 3 seeds (2026-12-23): FID 40.2 ± 1.7 (38.3, 41.5, 40.9), limit 26.2 ± 1.9, joint 0.85 ± 0.02.**
-Summary: `artifacts/eval/decft_spatial_n6000_test_seeds_summary.json`. Next options: third 32×32 latent level, autoguidance.
+Summary: `artifacts/eval/decft_spatial_n6000_test_seeds_summary.json`.
+**Autoguidance (weak detail EBM, hidden 64, 2,000 steps), 3 seeds val: w = 1.5 → FID 37.1 ± 1.9 (CFG w = 2: 39.1).** Test not run.
+Third level (32×32×2 latent): seed 0 CVAE raw decoder limit 25.6 (16×16 raw 37.7). Decoder fine-tune and level-3 EBM
+run in unit l3-full (`scripts/run_level3.sh 0 val 1 2`).
 Next FID ideas from the web (owner's list of 5, 2026-12-21): autoguidance, longer/bigger detail EBM,
 LPIPS + PatchGAN decoder, DiffuseVAE-style pixel refiner (GPU).
 
