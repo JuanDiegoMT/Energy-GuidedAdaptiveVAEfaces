@@ -424,7 +424,18 @@ Code: `Autoguided` (models/multiscale_energy.py), `cascade_prior(..., guide=)`, 
 `scripts/run_autoguide.sh <seed> <split> <w ...>`.
 - RED: `tests/test_stage16_autoguidance.py`, 2 failed (`Autoguided` missing; `cascade_prior` has no `guide`).
 - GREEN: 2 passed. Full suite 52 + 55 = 107 passed (two parallel halves, 7.9 min: they shared 4 cores).
-Run: seed 0, val, w = 1.5, 2, 2.5 (unit ag-s0).
+Run: seed 0, val (units ag-s0, l3-s0). Same decoder (6,000 steps), 50 Euler steps, same noise:
+| detail-level guidance, seed 0, val | FID ↓ | joint acc | Smiling / glasses / Young flip | glasses unintended | s / image |
+|---|---|---|---|---|---|
+| none (w = 1, control) | 37.15 | 0.820 | 0.92 / 0.96 / 0.79 | 0.28 | 0.17 |
+| classifier-free, w = 2 (current) | 37.11 | 0.837 | — / 0.97 / 0.81 | 0.25 | 0.29 |
+| **autoguidance, w = 1.25** | **35.16** | **0.850** | 0.93 / 0.96 / 0.80 | 0.27 | 0.23 |
+| autoguidance, w = 1.5 | 35.43 | 0.863 | 0.93 / 0.97 / 0.79 | 0.29 | 0.23 |
+| autoguidance, w = 2 | 43.24 | 0.862 | 0.93 / 0.96 / 0.79 | 0.32 | 0.23 |
+| autoguidance, w = 2.5 | 60.15 | 0.834 | — | — | — |
+- Classifier-free guidance does not change the FID here (37.15 vs 37.11); autoguidance lowers it by 2.0 and also
+  improves the labels. The FID is very sensitive to w: above 1.5 it gets worse fast.
+- One seed only; the gain is about one seed sd (1.7). Seeds 1 and 2 (w = 1.25, 1.5) are queued (unit ag-s12).
 
 ## Third latent level, 32 × 32 (2026-12-23, code only)
 Plan: CVAE with a 32×32×2 latent (`configs/cvae_spatial32.yaml`, 2,048 numbers), its decoder limit as go/no-go,

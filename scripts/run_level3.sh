@@ -11,6 +11,9 @@ PY=.venv/bin/python
 R=artifacts/runs
 N=cvae_spatial32_s$S
 D=$(ls -d $R/$N-* 2>/dev/null || true)
+if [ -n "$D" ] && [ ! -f "$D/checkpoint.pt" ]; then  # cut before the first checkpoint: nothing to continue
+  mkdir -p artifacts/aborted; mv "$D" artifacts/aborted/; D=
+fi
 [ -f "$D/samples.png" ] || $PY -m facevae.cli train --config configs/cvae_spatial32.yaml \
   --set train.seed=$S --set name=$N ${D:+--resume $D/checkpoint.pt}
 C=$(ls -d $R/$N-*)/checkpoint.pt
