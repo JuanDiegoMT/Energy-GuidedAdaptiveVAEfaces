@@ -1,4 +1,4 @@
-# State of the art in face generation vs this project (2026-12-18)
+# State of the art in face generation vs this project (2026-12-18, updated 2026-12-23)
 
 ## Read this first: the numbers are not directly comparable
 - **Our FID:** 2,000 generated images vs the CelebAMask-HQ **test** split (2,853 real images), 64×64.
@@ -38,6 +38,9 @@ diffusion (≈ 3–7): one small latent vector cannot store fine detail. This is
 | … + decoder fine-tune (pixel loss) | **84.9 ± 0.9** |
 | … multi-scale EBM instead of the flow, + decoder fine-tune | **84.4 ± 0.8** |
 | … + decoder fine-tune with VGG16 perceptual loss (1 seed) | 91.1 |
+| two levels: + 16×16×4 spatial latent with a detail EBM (w = 2), val only | 54.4 ± 0.8 (val) |
+| … + spatial decoder fine-tune, VGG16 + PatchGAN, 6,000 steps (**current best**) | **40.2 ± 1.7** |
+| latents of real test faces through that decoder (its limit) | 26.2 ± 1.9 |
 
 ## What the state of the art does that we do not, and what is CPU-feasible
 | SOTA idea | where | CPU-feasible here? | action |
@@ -46,16 +49,18 @@ diffusion (≈ 3–7): one small latent vector cannot store fine detail. This is
 | Classifier-free guidance for conditional control | LDM, modern diffusion | **yes**: one extra forward pass | **done**: y dropped with p = 0.1; guided velocity |
 | EMA of weights for sampling | DDPM, LDM, StyleGAN | **yes** | **done** (decay 0.999) |
 | Deterministic ODE sampler with few steps | DDIM, flow matching | yes | done: Euler, 100 steps |
-| Perceptual decoder loss | LDM autoencoder, VQGAN | yes, slow (VGG16) | **done**: sharper, but worse FID (grid texture) |
-| Adversarial decoder loss | LDM autoencoder, VQGAN | partly | not done |
-| Spatial latent instead of one vector | LDM, LSGM | partly | not done |
-| Hierarchical latents (many latent groups) | NVAE | no: too slow on CPU | not done |
+| Perceptual decoder loss | LDM autoencoder, VQGAN | yes, slow (VGG16) | **done**: alone it gave a worse FID; with PatchGAN it is the biggest gain (54.4 → 39.1 val) |
+| Adversarial decoder loss | LDM autoencoder, VQGAN | yes, decoder only (≈ 7 h / seed) | **done**: PatchGAN, hinge loss, adaptive weight |
+| Spatial latent instead of one vector | LDM, LSGM | yes | **done**: 16×16×4 latent, conditioned on the coarse face |
+| Hierarchical latents (many latent groups) | NVAE | partly: 2 levels done | 2 levels done; 3rd level (32×32) planned |
+| Energy corrector on the prior (NCP) | NCP-VAE | yes | tried: no gain (seed 0 val 38.5 vs 37.1) |
 | Pixel-space diffusion U-Net | DDPM, DDIM | no: days of GPU | not done |
 | Much longer training, more parameters | all | no | not done |
 
-The main remaining gap is the **decoder**: our images are blurry (Gaussian likelihood, small CNN). A better
-latent prior fixes "which faces" but not "how sharp". LDM and VQGAN solve sharpness with perceptual and
-adversarial losses on the autoencoder.
+Until 2026-12-18 the main gap was the **decoder** (blur). The spatial latent and the VGG16 + PatchGAN decoder
+fixed most of it (84.4 → 40.2 on test). Now both parts limit the FID: the decoder limit is 26.2, and the prior
+adds about 14 more. Our 40.2 sits in the "VAE + learned prior" range (38–41), still far from hierarchical VAEs
+with a learned prior (5–14) and diffusion (3.5–7). The protocols differ, so this is only an order of magnitude.
 
 ## Result of the SOTA-inspired change
 The latent flow prior (LSGM / LDM idea) lowered our FID from 146.6 (EBM) to 88.5 and fixed the eyeglasses
