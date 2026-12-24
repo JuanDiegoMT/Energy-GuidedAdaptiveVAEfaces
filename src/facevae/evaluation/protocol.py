@@ -53,13 +53,15 @@ def multiscale_prior(net, steps=100, guidance=1.0, mcmc=0, step_scale=0.2, seed=
 
 
 def cascade_prior(fine_path, base_checkpoint, base_prior, steps=100, guidance=1.0, base_guidance=3.0, seed=0,
-                  solver="euler", critic=None, candidates=1, guide=None):
+                  solver="euler", critic=None, candidates=1, guide=None, base_flow=None):
     """Two-level prior: noise -> vector latent (multi-scale EBM) -> coarse image -> spatial latent given that image.
     The coarse noise has a fixed seed, so flip sweeps compare the same coarse noise. solver: fine EBM level only.
     critic (NCP, facevae.training.ncp): draw `candidates` full samples per row, keep one by SIR with weights exp(-E).
     Candidate 0 uses the given noise, so candidates = 1 gives the plain prior.
     guide (energy fine level only): a weaker detail EBM on the same CVAE; autoguidance with weight `guidance`
-    (e_bad + w (e_good - e_bad)) replaces classifier-free guidance."""
+    (e_bad + w (e_good - e_bad)) replaces classifier-free guidance.
+    base_flow: a callable prior of base_checkpoint (e.g. another cascade_prior) instead of the multi-scale EBM
+    base_prior; this stacks a third level on the two-level model."""
     if candidates < 1:
         raise ValueError("candidates must be >= 1")
     from facevae.cli import _load_model
@@ -77,8 +79,12 @@ def cascade_prior(fine_path, base_checkpoint, base_prior, steps=100, guidance=1.
         if (gmeta.get("cvae_sha256"), gmeta.get("base_sha256")) != (meta["cvae_sha256"], meta["base_sha256"]):
             raise ValueError("guide net belongs to other checkpoints")
         net, guidance = Autoguided(net, gnet, guidance), 1.0
-    bnet, bmeta = load_multiscale(base_prior)
-    check_flow_matches(bmeta, base_checkpoint, bck)
+    if base_flow is None:
+        bnet, bmeta = load_multiscale(base_prior)
+        check_flow_matches(bmeta, base_checkpoint, bck)
+        base_flow = multiscale_prior(bnet, 100, base_guidance)
+    else:
+        check_flow_matches({"cvae_sha256": base_flow.fine_sha}, base_checkpoint, bck)
     if critic is not None:
         from facevae.models.ncp import effective_sample_size, sir_select
         from facevae.training.ebm import file_sha256
@@ -94,7 +100,7 @@ def cascade_prior(fine_path, base_checkpoint, base_prior, steps=100, guidance=1.
             extra = torch.randn((k - 1) * n, z0.shape[1], generator=torch.Generator().manual_seed(seed + 202))
             z0, y = torch.cat([z0, extra]), y.repeat(k, 1)
         zb = torch.randn(len(z0), base.latent_dim, generator=torch.Generator().manual_seed(seed + 101))
-        coarse = generate(base, zb, y, flow=multiscale_prior(bnet, 100, base_guidance))
+        coarse = generate(base, zb, y, flow=base_flow)
         out = []
         for i in range(0, len(z0), BATCH):
             f, zz, yy = WithContext(net, coarse[i:i + BATCH]), z0[i:i + BATCH], y[i:i + BATCH]
@@ -156,7 +162,9 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
                    step_size=0.01, cache_dir="artifacts/eval_cache", n_sweep=500, flow_path=None, flow_steps=100,
                    guidance=1.0, flow_ema=True, ms_ebm_path=None, mcmc=0, mcmc_scale=0.2,
                    base_checkpoint=None, base_prior=None, base_guidance=3.0, solver="euler", critic=None,
-                   candidates=1, guide=None) -> dict:
+                   candidates=1, guide=None, root_checkpoint=None, root_prior=None, root_guidance=3.0) -> dict:
+    """root_checkpoint / root_prior (three levels): the vector CVAE and its EBM. base_prior is then the level-2
+    detail EBM (50 Euler steps, guidance base_guidance) and the fine prior is level 3."""
     from facevae.cli import _load_model
     model, ck = _load_model(checkpoint)
     data = ck["config"]["data"]
@@ -170,14 +178,19 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
     flow = None
     if base_checkpoint:
         fine = ms_ebm_path or flow_path
+        mid = None
+        if root_checkpoint:  # seed + 1: level 2 must not reuse the level-3 noise seeds
+            mid = cascade_prior(base_prior, root_checkpoint, root_prior, 50, base_guidance, root_guidance, seed + 1)
         flow = cascade_prior(fine, base_checkpoint, base_prior, flow_steps, guidance, base_guidance, seed, solver,
-                             critic, candidates, guide)
+                             critic, candidates, guide, mid)
         check_flow_matches({"cvae_sha256": flow.fine_sha}, checkpoint, ck)
         ms_ebm_path = flow_path = None
         res_prior = {"fine_prior": str(fine), "base_checkpoint": str(base_checkpoint), "base_prior": str(base_prior),
                      "base_guidance": base_guidance, "solver": solver,
                      "critic": str(critic) if critic else None, "candidates": candidates if critic else 1,
-                     "guide": str(guide) if guide else None}
+                     "guide": str(guide) if guide else None,
+                     "root_checkpoint": str(root_checkpoint) if root_checkpoint else None,
+                     "root_prior": str(root_prior) if root_prior else None, "root_guidance": root_guidance}
     if ms_ebm_path:
         if flow_path or energy_path:
             raise ValueError("use one prior: --ms-ebm, --flow or --energy")

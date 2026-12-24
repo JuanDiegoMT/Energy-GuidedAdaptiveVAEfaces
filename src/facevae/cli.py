@@ -213,7 +213,8 @@ def _evaluate(a):
                        ms_ebm_path=a.ms_ebm, mcmc=a.mcmc, mcmc_scale=a.mcmc_scale,
                        base_checkpoint=a.base_checkpoint, base_prior=a.base_prior, base_guidance=a.base_guidance,
                        solver=a.solver, critic=a.critic, candidates=a.candidates,
-                       guide=a.guide)
+                       guide=a.guide, root_checkpoint=a.root_checkpoint, root_prior=a.root_prior,
+                       root_guidance=a.root_guidance)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(r, indent=2))
     print(json.dumps({k: r[k] for k in ("fid", "recon", "seconds_per_image")}))
@@ -406,6 +407,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--critic", default=None, help="critic.pt from train-ncp (two-level model only)")
     s.add_argument("--candidates", type=int, default=1, help="SIR candidates per sample with --critic")
     s.add_argument("--guide", default=None, help="weaker detail EBM (flow.pt): autoguidance with weight --guidance")
+    s.add_argument("--root-checkpoint", default=None,
+                   help="three levels: vector CVAE; then --base-checkpoint/--base-prior are level 2 (CVAE, detail EBM)")
+    s.add_argument("--root-prior", default=None, help="three levels: multi-scale EBM of the vector CVAE")
+    s.add_argument("--root-guidance", type=float, default=3.0)
     s.add_argument("--mcmc", type=int, default=0, help="MALA steps per noise level (ms-ebm only)")
     s.add_argument("--mcmc-scale", type=float, default=0.2)
     s.add_argument("--no-ema", action="store_true", help="use raw flow weights, not EMA")

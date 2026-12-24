@@ -425,3 +425,13 @@ Code: `Autoguided` (models/multiscale_energy.py), `cascade_prior(..., guide=)`, 
 - RED: `tests/test_stage16_autoguidance.py`, 2 failed (`Autoguided` missing; `cascade_prior` has no `guide`).
 - GREEN: 2 passed. Full suite 52 + 55 = 107 passed (two parallel halves, 7.9 min: they shared 4 cores).
 Run: seed 0, val, w = 1.5, 2, 2.5 (unit ag-s0).
+
+## Third latent level, 32 × 32 (2026-12-23, code only)
+Plan: CVAE with a 32×32×2 latent (`configs/cvae_spatial32.yaml`, 2,048 numbers), its decoder limit as go/no-go,
+then decoder fine-tune and a level-3 detail EBM given the level-2 image (`train-ms-ebm --set base_checkpoint=<level-2
+decoder>`: the training code already accepts any CVAE as base).
+Code: grid 32 allowed; the prior net folds 32×32 to 8×8 (4×4 patches; 16×16 keeps 2×2, saved nets still load);
+`cascade_prior(..., base_flow=)` stacks a level on any callable prior; `evaluate --root-checkpoint --root-prior
+--root-guidance` runs three levels (level 2: 50 Euler steps, guidance `--base-guidance`, seed + 1).
+- RED: `tests/test_stage17_grid32.py`, first 2 failed (grid 32 refused), then the 3-level test failed (no `base_flow`).
+- GREEN: 3 passed. Full suite 63 + 47 = 110 passed (two halves, 1 thread each, 1 min).

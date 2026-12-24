@@ -17,8 +17,8 @@ from facevae.models.flow import time_embedding
 
 
 def grid_channels(latent_dim: int, grid: int) -> int:
-    if grid not in (4, 8, 16) or latent_dim % (grid * grid):
-        raise ValueError(f"latent_grid must be 4, 8 or 16 and divide latent_dim ({latent_dim}, grid {grid})")
+    if grid not in (4, 8, 16, 32) or latent_dim % (grid * grid):
+        raise ValueError(f"latent_grid must be 4, 8, 16 or 32 and divide latent_dim ({latent_dim}, grid {grid})")
     return latent_dim // (grid * grid)
 
 
@@ -104,13 +104,14 @@ class SelfAttention(nn.Module):
 class SpatialVelocity(nn.Module):
     """f(z, t, y): conv residual net on the grid; learned position map; t, y and a global mean of the features
     modulate every block, so far cells can agree (hair, pose, light). Same call contract as VelocityNet.
-    A 16 x 16 latent is folded to 8 x 8 with 4x channels (lossless 2 x 2 patches): about 4x cheaper."""
+    A 16 x 16 latent is folded to 8 x 8 with 4x channels (lossless 2 x 2 patches): about 4x cheaper.
+    A 32 x 32 latent is folded the same way with 4 x 4 patches."""
 
     def __init__(self, latent_dim: int, cond_dim: int, hidden: int, depth: int, grid: int, t_dim: int = 32,
                  attn: bool = False, context: bool = False):
         super().__init__()
         self.latent_dim, self.cond_dim, self.t_dim, self.grid = latent_dim, cond_dim, t_dim, grid
-        self.fold = 2 if grid == 16 else 1
+        self.fold = max(1, grid // 8)
         g = grid // self.fold
         self.zc, emb = grid_channels(latent_dim, grid), 2 * hidden
         c = self.zc * self.fold ** 2
