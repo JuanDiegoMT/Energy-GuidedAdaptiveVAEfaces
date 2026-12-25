@@ -443,6 +443,13 @@ Run: seed 0, val (units ag-s0, l3-s0). Same decoder (6,000 steps), 50 Euler step
 | **autoguidance, w = 1.5** | **37.1 ± 1.9** (35.43, 39.10, 36.85) | **0.865** |
 - Every seed improves (w = 1.5: −1.7, −0.8, −3.4). w = 1.25 and 1.5 tie on FID; 1.5 controls labels a little better.
   Summary: `artifacts/eval/autoguide_val_seeds_summary.json`. Test split not run yet.
+- Weak-net size, seed 0, val, 2,000 steps each (good net: hidden 128, 10,000 steps):
+| weak net | FID w = 1.25 | FID w = 1.5 | joint acc (w = 1.5) | s / image |
+|---|---|---|---|---|
+| hidden 128 (only less training) | 35.40 | 35.33 | 0.861 | 0.29 |
+| hidden 64 (used) | 35.16 | 35.43 | 0.863 | 0.23 |
+| hidden 32 | **34.99** | 35.36 | **0.867** | **0.18** |
+  All within 0.4 FID (noise). The weak net's size hardly matters here; the smallest one is the fastest.
 
 ## Third latent level, 32 × 32 (2026-12-23, code only)
 Plan: CVAE with a 32×32×2 latent (`configs/cvae_spatial32.yaml`, 2,048 numbers), its decoder limit as go/no-go,
