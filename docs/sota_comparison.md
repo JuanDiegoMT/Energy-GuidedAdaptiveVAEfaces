@@ -39,7 +39,8 @@ diffusion (≈ 3–7): one small latent vector cannot store fine detail. This is
 | … multi-scale EBM instead of the flow, + decoder fine-tune | **84.4 ± 0.8** |
 | … + decoder fine-tune with VGG16 perceptual loss (1 seed) | 91.1 |
 | two levels: + 16×16×4 spatial latent with a detail EBM (w = 2), val only | 54.4 ± 0.8 (val) |
-| … + spatial decoder fine-tune, VGG16 + PatchGAN, 6,000 steps (**current best**) | **40.2 ± 1.7** |
+| … + spatial decoder fine-tune, VGG16 + PatchGAN, 6,000 steps | 40.2 ± 1.7 |
+| … + autoguidance of the detail EBM (**current best**) | **38.5 ± 1.9** |
 | latents of real test faces through that decoder (its limit) | 26.2 ± 1.9 |
 
 ## What the state of the art does that we do not, and what is CPU-feasible

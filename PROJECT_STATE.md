@@ -1,10 +1,10 @@
 # Project state
 
-Updated: 2026-12-23.
+Updated: 2026-12-25.
 
 ## Milestone
 Stages 0–6, seeds, SOTA comparison, flow prior, perceptual loss and multi-scale EBM are finished (3 seeds: FID 84.4).
-**Best model: two-level latent model (detail EBM w = 2 + 6,000-step VGG16/PatchGAN spatial decoder). Test, 3 seeds: FID 40.2 ± 1.7** (val 39.1 ± 1.7). Read `docs/RESULTS.md` first.
+**Best model: two-level latent model (detail EBM + 6,000-step VGG16/PatchGAN spatial decoder) with autoguidance w = 1.5. Test, 3 seeds: FID 38.5 ± 1.9** (val 37.1 ± 1.9; CFG w = 2: test 40.2). Read `docs/RESULTS.md` first.
 Details: `docs/evidence/stage1_2_real.md`, `docs/evidence/stage3_6.md` (last section), `docs/sota_comparison.md`. Lessons: `docs/lecciones/`.
 
 ### Resume here
@@ -18,7 +18,8 @@ Command: `scripts/run_decft_spatial.sh <S> val 2000 3000:0.5` (≈ 2.5 h per see
 NCP energy corrector (critic + SIR, K = 4), seed 0: FID 38.5 vs 37.1, labels worse, 5× slower → not kept.
 **Test split, 3 seeds (2026-12-23): FID 40.2 ± 1.7 (38.3, 41.5, 40.9), limit 26.2 ± 1.9, joint 0.85 ± 0.02.**
 Summary: `artifacts/eval/decft_spatial_n6000_test_seeds_summary.json`.
-**Autoguidance (weak detail EBM, hidden 64, 2,000 steps), 3 seeds val: w = 1.5 → FID 37.1 ± 1.9 (CFG w = 2: 39.1).** Test not run.
+**Autoguidance (weak detail EBM, hidden 64, 2,000 steps), w = 1.5: val 37.1 ± 1.9, test 38.5 ± 1.9 (CFG w = 2: 40.2) = best model.**
+Weak-net size 32/64/128 makes no difference (seed 0 val, within 0.4).
 Third level (32×32×2 latent): seed 0 CVAE raw decoder limit 25.6 (16×16 raw 37.7). After fine-tune 22.2. Level-3 EBM:
 three-level FID 45.3 (w = 1) / 45.5 (w = 2) vs 37.1 → negative, not kept (`scripts/run_level3.sh`).
 Next FID ideas from the web (owner's list of 5, 2026-12-21): autoguidance, longer/bigger detail EBM,

@@ -450,6 +450,15 @@ Run: seed 0, val (units ag-s0, l3-s0). Same decoder (6,000 steps), 50 Euler step
 | hidden 64 (used) | 35.16 | 35.43 | 0.863 | 0.23 |
 | hidden 32 | **34.99** | 35.36 | **0.867** | **0.18** |
   All within 0.4 FID (noise). The weak net's size hardly matters here; the smallest one is the fastest.
+- **Test split, 3 seeds (2026-12-25), weak net hidden 64, w = 1.5:**
+| seed | FID test, CFG w = 2 | FID test, autoguidance | joint acc | Smiling / glasses / Young flip | glasses unintended |
+|---|---|---|---|---|---|
+| 0 | 38.31 | **36.89** | 0.842 | 0.91 / 0.95 / 0.78 | 0.29 |
+| 1 | 41.47 | **40.61** | 0.860 | 0.94 / 0.93 / 0.78 | 0.28 |
+| 2 | 40.90 | **37.88** | — | 0.94 / 0.95 / 0.77 | 0.28 |
+| mean ± sd | 40.2 ± 1.7 | **38.5 ± 1.9** | 0.856 | 0.93 / 0.94 / 0.78 | 0.28 |
+  Better on every seed (−1.4, −0.9, −3.0). Glasses change other labels a little more (0.28 vs 0.26).
+  Summary: `artifacts/eval/autoguide_test_seeds_summary.json`. **New best model.**
 
 ## Third latent level, 32 × 32 (2026-12-23, code only)
 Plan: CVAE with a 32×32×2 latent (`configs/cvae_spatial32.yaml`, 2,048 numbers), its decoder limit as go/no-go,

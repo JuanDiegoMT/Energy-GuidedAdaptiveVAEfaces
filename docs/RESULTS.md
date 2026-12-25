@@ -20,6 +20,7 @@ A flow-matching prior (`configs/flow.yaml`) gives the **same quality** (84.9 vs 
 | old EBM + decoder fine-tune | 144.5 ± 4.0 | 0.44 | 0.68 | 0.14 | 0.18 |
 | **multi-scale EBM, w = 3, + decoder fine-tune** | **84.4 ± 0.8** (85.3, 84.1, 83.7) | 0.81 ± 0.01 | 0.97 | 0.84 ± 0.01 | 0.71 |
 | **two levels: + spatial detail EBM (w = 2) + 6,000-step VGG16/PatchGAN decoder** | **40.2 ± 1.7** (38.3, 41.5, 40.9) | **0.85 ± 0.02** | 0.94 | 0.95 | 0.79 |
+| **… + autoguidance of the detail EBM (weak copy, w = 1.5) instead of classifier-free w = 2** | **38.5 ± 1.9** (36.9, 40.6, 37.9) | **0.86** | 0.93 | 0.94 | 0.78 |
 | latents of real test faces, same decoder (reference) | 82.5 ± 1.6 | — | — | — | — |
 | latents of real test faces, 6,000-step spatial decoder (limit of the best model) | 26.2 ± 1.9 (24.1, 27.8, 26.6) | — | — | — | — |
 | real val faces vs test (floor) | 10.6 | — | — | — | — |
@@ -71,7 +72,8 @@ Steps and adversarial weight changed together.
   Command: `ADV_START=500 scripts/run_decft_spatial.sh <seed> test 6000 3000:1.0` (checkpoints are reused).
 - **Autoguidance** (guide the detail EBM with a weaker copy: hidden 64, 2,000 steps), 3 seeds, val:
   w = 1.5 → **FID 37.1 ± 1.9** (35.4, 39.1, 36.9), joint acc 0.87; classifier-free w = 2: 39.1 ± 1.7, 0.85.
-  Better on every seed; 0.24 s / image (0.29). Test split not run yet. `scripts/run_autoguide.sh <seed> <split> <w>`.
+  Better on every seed; 0.24 s / image (0.29). **Test, 3 seeds: 38.5 ± 1.9** (36.9, 40.6, 37.9) vs 40.2 ± 1.7.
+  `scripts/run_autoguide.sh <seed> <split> <w>`.
 - **Third latent level (32×32×2)**, seed 0, val: decoder limit 22.2 (better), but three-level FID 45.3 (w = 1) and
   45.5 (w = 2) vs 37.1 for two levels. Level 3 copies the level-2 face and adds no detail. Not kept.
 - An NCP energy corrector (latent critic + SIR over 4 candidates) did not help: seed 0 FID 38.5 vs 37.1, labels
