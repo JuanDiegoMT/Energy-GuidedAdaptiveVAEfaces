@@ -490,3 +490,16 @@ Code: grid 32 allowed; the prior net folds 32×32 to 8×8 (4×4 patches; 16×16 
   level-2 face and adds no visible detail; it shifts colours and smears some faces. Likely cause (not tested): the
   level-3 prior does not match the 2,048-D posterior well enough, and the level-2 image already fixes what a
   32×32 latent could add. Not kept. Seeds 1 and 2 not run.
+
+## Which level loses the FID? (2026-12-25, seed 0, val)
+`scripts/diagnose_levels.py 0 val 1.5 <weak net>`: the same first 2,000 TRAIN faces (and their labels) for every row,
+FID against the val faces, so no row sees the reference faces. Autoguidance w = 1.5 on level 2.
+| row | level 1 | level 2 | FID ↓ |
+|---|---|---|---|
+| A | generated | generated | 35.1 |
+| B | real (posterior of the vector CVAE) | generated | 33.9 |
+| C | real | real (posterior of the spatial CVAE) = decoder limit | 25.4 |
+| coarse image alone (level-1 reconstruction) | — | — | 80.2 |
+- Level-1 prior costs 1.2 FID (A − B); **level-2 prior costs 8.5 (B − C)**; decoder + protocol 25.4 (floor 10.6).
+- So the next gains must come from the detail (level-2) prior, not from level 1 or the decoder.
+- Run time 26 min (unit diag-s0). Analysis script, no unit test (same kind as `decoder_ceiling.py`).
