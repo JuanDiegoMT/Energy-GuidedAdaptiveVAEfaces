@@ -72,6 +72,8 @@ Steps and adversarial weight changed together.
 - **Autoguidance** (guide the detail EBM with a weaker copy: hidden 64, 2,000 steps), 3 seeds, val:
   w = 1.5 → **FID 37.1 ± 1.9** (35.4, 39.1, 36.9), joint acc 0.87; classifier-free w = 2: 39.1 ± 1.7, 0.85.
   Better on every seed; 0.24 s / image (0.29). Test split not run yet. `scripts/run_autoguide.sh <seed> <split> <w>`.
+- **Third latent level (32×32×2)**, seed 0, val: decoder limit 22.2 (better), but three-level FID 45.3 (w = 1) and
+  45.5 (w = 2) vs 37.1 for two levels. Level 3 copies the level-2 face and adds no detail. Not kept.
 - An NCP energy corrector (latent critic + SIR over 4 candidates) did not help: seed 0 FID 38.5 vs 37.1, labels
   worse, 5× slower. Details: `docs/evidence/stage3_6.md`.
 Command: `ADV_START=500 scripts/run_decft_spatial.sh 0 val 6000 3000:1.0`.

@@ -461,3 +461,16 @@ Code: grid 32 allowed; the prior net folds 32×32 to 8×8 (4×4 patches; 16×16 
 - Level-3 decoder fine-tune (VGG16 3000 + PatchGAN 1.0 from step 500, 6,000 steps, ≈ 8.5 h at ≈ 5 s / step):
   **decoder limit val 22.2** (raw 25.6; 16×16 fine-tuned 25.1). The fine-tune gains less here (−3.4) than on the
   16×16 latent (−12.6). Next: level-3 detail EBM (10,000 steps) given the level-2 image.
+- Level-3 detail EBM (10,000 steps, ≈ 5.2 h, 1.9 s / step: folding 32×32 to 8×8 kept the cost of level 2; final loss
+  1,388). Three-level FID, seed 0, val (level 1 w = 3, level 2 CFG w = 2, 50 Euler steps per level):
+| model, seed 0, val | FID ↓ | joint acc | Smiling / glasses / Young flip | high-freq. energy | s / image |
+|---|---|---|---|---|---|
+| **two levels, w = 1 (16×16, 6,000-step decoder)** | **37.15** | **0.820** | 0.92 / 0.96 / 0.79 | 0.020 | 0.17 |
+| three levels, level-3 w = 1 | 45.29 | 0.791 | 0.89 / 0.93 / 0.77 | 0.016 | 0.38 |
+| three levels, level-3 w = 2 | 45.49 | 0.794 | 0.89 / 0.93 / 0.77 | 0.016 | 0.49 |
+  (real faces: high-frequency energy 0.028.)
+- **Negative result:** the third level is worse by 8 FID points, although its decoder limit is better (22.2 vs 25.1).
+  Sheet `artifacts/demo_level3_s0.png` (row 1: level-2 image, row 2: level-3 image given it): level 3 copies the
+  level-2 face and adds no visible detail; it shifts colours and smears some faces. Likely cause (not tested): the
+  level-3 prior does not match the 2,048-D posterior well enough, and the level-2 image already fixes what a
+  32×32 latent could add. Not kept. Seeds 1 and 2 not run.
