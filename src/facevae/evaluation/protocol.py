@@ -53,7 +53,8 @@ def multiscale_prior(net, steps=100, guidance=1.0, mcmc=0, step_scale=0.2, seed=
 
 
 def cascade_prior(fine_path, base_checkpoint, base_prior, steps=100, guidance=1.0, base_guidance=3.0, seed=0,
-                  solver="euler", critic=None, candidates=1, guide=None, base_flow=None):
+                  solver="euler", critic=None, candidates=1, guide=None, base_flow=None,
+                  fine_ema=True):
     """Two-level prior: noise -> vector latent (multi-scale EBM) -> coarse image -> spatial latent given that image.
     The coarse noise has a fixed seed, so flip sweeps compare the same coarse noise. solver: fine EBM level only.
     critic (NCP, facevae.training.ncp): draw `candidates` full samples per row, keep one by SIR with weights exp(-E).
@@ -61,7 +62,8 @@ def cascade_prior(fine_path, base_checkpoint, base_prior, steps=100, guidance=1.
     guide (energy fine level only): a weaker detail EBM on the same CVAE; autoguidance with weight `guidance`
     (e_bad + w (e_good - e_bad)) replaces classifier-free guidance.
     base_flow: a callable prior of base_checkpoint (e.g. another cascade_prior) instead of the multi-scale EBM
-    base_prior; this stacks a third level on the two-level model."""
+    base_prior; this stacks a third level on the two-level model.
+    fine_ema=False: raw (non-EMA) weights for the fine net and the guide net; the base prior keeps EMA."""
     if candidates < 1:
         raise ValueError("candidates must be >= 1")
     from facevae.cli import _load_model
@@ -71,11 +73,11 @@ def cascade_prior(fine_path, base_checkpoint, base_prior, steps=100, guidance=1.
     from facevae.training.multiscale_ebm import load_multiscale
     base, bck = _load_model(base_checkpoint)
     energy = torch.load(fine_path, map_location="cpu", weights_only=True)["config"].get("kind") == "energy"
-    net, meta = (load_multiscale if energy else load_flow)(fine_path)
+    net, meta = (load_multiscale if energy else load_flow)(fine_path, fine_ema)
     check_flow_matches({"cvae_sha256": meta["base_sha256"]}, base_checkpoint, bck)
     if guide is not None:
         from facevae.models.multiscale_energy import Autoguided
-        gnet, gmeta = load_multiscale(guide)
+        gnet, gmeta = load_multiscale(guide, fine_ema)
         if (gmeta.get("cvae_sha256"), gmeta.get("base_sha256")) != (meta["cvae_sha256"], meta["base_sha256"]):
             raise ValueError("guide net belongs to other checkpoints")
         net, guidance = Autoguided(net, gnet, guidance), 1.0
@@ -117,6 +119,8 @@ def cascade_prior(fine_path, base_checkpoint, base_prior, steps=100, guidance=1.
         prior.coarse = coarse
         return z
     prior.info = {} if guide is None else {"guide": str(guide)}
+    if not fine_ema:
+        prior.info["fine_ema"] = False
     prior.fine_sha = meta["cvae_sha256"]
     return prior
 
@@ -182,7 +186,7 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
         if root_checkpoint:  # seed + 1: level 2 must not reuse the level-3 noise seeds
             mid = cascade_prior(base_prior, root_checkpoint, root_prior, 50, base_guidance, root_guidance, seed + 1)
         flow = cascade_prior(fine, base_checkpoint, base_prior, flow_steps, guidance, base_guidance, seed, solver,
-                             critic, candidates, guide, mid)
+                             critic, candidates, guide, mid, flow_ema)
         check_flow_matches({"cvae_sha256": flow.fine_sha}, checkpoint, ck)
         ms_ebm_path = flow_path = None
         res_prior = {"fine_prior": str(fine), "base_checkpoint": str(base_checkpoint), "base_prior": str(base_prior),
@@ -195,7 +199,7 @@ def run_evaluation(checkpoint, classifier, split="val", n=2000, seed=0, energy_p
         if flow_path or energy_path:
             raise ValueError("use one prior: --ms-ebm, --flow or --energy")
         from facevae.training.multiscale_ebm import load_multiscale
-        net, meta = load_multiscale(ms_ebm_path)
+        net, meta = load_multiscale(ms_ebm_path, flow_ema)
         check_flow_matches(meta, checkpoint, ck)
         flow = multiscale_prior(net, flow_steps, guidance, mcmc, mcmc_scale, seed)
     if flow_path:

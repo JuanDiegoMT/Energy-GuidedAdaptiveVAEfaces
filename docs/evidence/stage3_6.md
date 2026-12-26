@@ -503,3 +503,19 @@ FID against the val faces, so no row sees the reference faces. Autoguidance w = 
 - Level-1 prior costs 1.2 FID (A − B); **level-2 prior costs 8.5 (B − C)**; decoder + protocol 25.4 (floor 10.6).
 - So the next gains must come from the detail (level-2) prior, not from level 1 or the decoder.
 - Run time 26 min (unit diag-s0). Analysis script, no unit test (same kind as `decoder_ceiling.py`).
+
+## Raw (non-EMA) weights for the detail EBM (2026-12-26)
+Step 1 of the arena plan (`.arena/run-20261225-012958-s764539`): measure sampling noise and a training curve
+without EMA bias. Evaluation loads EMA weights (decay 0.999); after 2,000 steps about 13.5 % of the EMA is still the
+random initial net, so a 2,000-vs-10,000-step comparison with EMA would overstate the gain of training longer.
+- Test first: `tests/test_stage18_raw_weights.py` (2 tests). RED: `load_multiscale` and `cascade_prior` had no
+  EMA switch (`TypeError: cascade_prior() got an unexpected keyword argument 'fine_ema'`).
+- Change: `load_multiscale(path, ema=True)`; `cascade_prior(..., fine_ema=True)` (fine and guide nets; base prior
+  keeps EMA); `--no-ema` now reaches the multi-scale and two-level paths. GREEN: 2 passed; full suite 112 passed.
+- Runs: `scripts/run_noise_curve.sh 0` (3 sampling seeds of the best model + raw 2,000 vs 10,000 steps, w = 1).
+- Results (seed 0, val, 2,000 samples):
+  - Sampling noise of the best model (autoguidance h64, w = 1.5), sampling seeds 0–3: 35.43, 35.24, 36.14, 35.49 →
+    mean 35.6, sd 0.39. Screening gate = max(1.0, 2 × 0.39) = **1.0 FID**.
+  - Training curve, raw weights, w = 1: 2,000 steps (h128) **44.0** → 10,000 steps **37.2** (−6.9 ≥ 5).
+    Training the detail EBM longer probably still helps → a 20,000-step good net is justified (step 3).
+  - Files: `artifacts/eval/noise_s0_ag_h64_w1.5_r{1,2,3}.json`, `curve_s0_raw_n{2000_h128,10000}_w1.json`.
