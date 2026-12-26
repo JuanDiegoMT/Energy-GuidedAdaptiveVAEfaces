@@ -519,3 +519,13 @@ random initial net, so a 2,000-vs-10,000-step comparison with EMA would overstat
   - Training curve, raw weights, w = 1: 2,000 steps (h128) **44.0** → 10,000 steps **37.2** (−6.9 ≥ 5).
     Training the detail EBM longer probably still helps → a 20,000-step good net is justified (step 3).
   - Files: `artifacts/eval/noise_s0_ag_h64_w1.5_r{1,2,3}.json`, `curve_s0_raw_n{2000_h128,10000}_w1.json`.
+
+## Weak-net length for autoguidance (2026-12-26, seed 0, val)
+Step 2 of the arena plan, no new code: `STEPS=1000|5000 scripts/run_autoguide.sh 0 val 1.25 1.5` (hidden 64).
+| weak net steps | w = 1.25 | w = 1.5 |
+|---|---|---|
+| 1,000 | 34.82 | 35.81 |
+| 2,000 (current) | 35.16 | 35.43 |
+| 5,000 | 35.71 | 34.84 |
+- Best change vs the current model (35.43): −0.6 (5,000 steps, w = 1.5), below the 1.0 gate (sampling sd 0.39).
+- No trend with length (better and worse cells on both sides). **Negative: keep the 2,000-step weak net.** Seeds 1–2 not run.
